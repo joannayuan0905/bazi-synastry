@@ -3,11 +3,12 @@
  * 存在 IndexedDB「bazi-synastry」的「reports」store；這裡的 IDB 層刻意保持很薄，
  * 命名、摘要等邏輯都是純函式，方便測試。
  */
+import { ENGINE_VERSION, computeChart } from './bazi'
 import { REPORTS_STORE, withStore } from './idb'
 import { analyzePairYear, TONE_LABEL } from './liunian'
-import { newId, normalizePerson, type Person } from './people'
+import { newId, normalizePerson, toBirthInput, type Person } from './people'
 import type { ViewMode } from './share'
-import type { GroupResult, PairResult } from './synastry'
+import { analyzeGroup, analyzePair, type GroupResult, type PairResult } from './synastry'
 
 export type ReportMode = Exclude<ViewMode, 'single'>
 
@@ -23,6 +24,8 @@ export interface SavedReport {
   /** 雙人／流年：命盤參考契合度；群組：兩兩平均 */
   score: number
   summary: string[]
+  /** 存檔時的引擎版本；舊報告（未標）視為 1 */
+  engineVersion: number
 }
 
 export const MODE_LABEL: Record<ReportMode, string> = { pair: '命盤合盤', liunian: '流年合盤', group: '群組合盤' }
@@ -69,9 +72,10 @@ export function groupSummary(g: GroupResult): string[] {
   return lines
 }
 
-export function createReport(input: Omit<SavedReport, 'id' | 'createdAt'>, now = Date.now()): SavedReport {
+export function createReport(input: Omit<SavedReport, 'id' | 'createdAt' | 'engineVersion'>, now = Date.now()): SavedReport {
   return {
     ...input,
+    engineVersion: ENGINE_VERSION,
     id: newId(),
     name: input.name.trim() || '未命名報告',
     note: input.note.trim(),
@@ -97,7 +101,19 @@ export function normalizeReport(raw: unknown): SavedReport | null {
     people: r.people.map((p) => normalizePerson(p)),
     score: Number(r.score) || 0,
     summary: Array.isArray(r.summary) ? r.summary.filter((x): x is string => typeof x === 'string') : [],
+    engineVersion: Number(r.engineVersion) || 1,
   }
+}
+
+/** 舊版引擎存的報告：用目前引擎依人物快照重算分數與摘要 */
+export function recomputeReport(r: SavedReport, now = new Date()): SavedReport {
+  const refs = r.people.map((p) => ({ id: p.id, name: p.name, chart: computeChart(toBirthInput(p), now) }))
+  if (r.mode === 'group') {
+    const g = analyzeGroup(refs)
+    return { ...r, score: g.average, summary: groupSummary(g), engineVersion: ENGINE_VERSION }
+  }
+  const pr = analyzePair(refs[0], refs[1])
+  return { ...r, score: pr.score, summary: pairSummary(pr, r.mode, r.year), engineVersion: ENGINE_VERSION }
 }
 
 /** 新的在前 */

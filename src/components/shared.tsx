@@ -170,7 +170,39 @@ export function ChartMeta({ chart }: { chart: Chart }) {
           {chart.trueSolar.totalMinutes.toFixed(1)} 分）
         </span>
       )}
+      {chart.tzCorrection && <span className="text-foreground">{chart.tzCorrection.note}</span>}
       <span>{input.ziMode === 'late23' ? '23:00 換日' : '00:00 換日'}</span>
+    </div>
+  )
+}
+
+/** 晚子時（23 點）出生：兩派日柱並列，標出目前採用哪一派 */
+export function ZiDualPillars({ chart }: { chart: Chart }) {
+  const z = chart.ziDual
+  if (!z) return null
+  const rows = [
+    { mode: 'late23', label: '23:00 換日', gz: z.late23, hint: '晚子時算隔天' },
+    { mode: 'midnight00', label: '00:00 換日', gz: z.midnight00, hint: '23 點仍算當天' },
+  ] as const
+  return (
+    <div data-testid="zi-dual-pillars" className="mt-4 border-t pt-3">
+      <p className="text-xs text-muted-foreground">晚子時出生，兩派日柱不同，請自己核對：</p>
+      <dl className="mt-2 grid grid-cols-2 gap-2">
+        {rows.map((r) => {
+          const on = z.active === r.mode
+          return (
+            <div key={r.mode} className={cn('rounded-md border px-3 py-2', on ? 'border-day-border bg-day' : 'border-dashed')}>
+              <dt className="flex items-center justify-between gap-2 text-xs">
+                <span className={cn(on ? 'font-medium text-foreground' : 'text-muted-foreground')}>{r.label}</span>
+                {on && <span className="rounded-sm bg-primary px-1.5 py-px text-[10.5px] text-primary-foreground">目前採用</span>}
+              </dt>
+              <dd className={cn('glyph mt-1 text-2xl tracking-[0.08em]', !on && 'text-muted-foreground')}>{r.gz}</dd>
+              <dd className="text-[11px] text-muted-foreground">{r.hint}</dd>
+            </div>
+          )
+        })}
+      </dl>
+      <p className="mt-2 text-[11px] text-muted-foreground">要換派別，請在「編輯人物」的「子時換日」切換。</p>
     </div>
   )
 }

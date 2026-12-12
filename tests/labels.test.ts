@@ -69,7 +69,7 @@ describe('合盤明細：柱位標籤必須對應雙方實際的柱位', () => {
   it('stemRelations 的字序跟隨參數順序', () => {
     expect(stemRelations('壬', '丙')[0].label).toBe('壬丙沖')
     expect(stemRelations('丙', '壬')[0].label).toBe('丙壬沖')
-    expect(stemRelations('己', '甲')[0].label).toBe('己甲合化土')
+    expect(stemRelations('己', '甲')[0].label).toBe('己甲合')
   })
 
   it('流年：位置欄的柱位與字和命局一致', () => {

@@ -1,4 +1,4 @@
-import type { Gender, ZiMode, BirthInput } from './bazi'
+import { CITY_PRESETS, type Gender, type ZiMode, type BirthInput } from './bazi'
 import { KV_STORE, withStore } from './idb'
 
 /** 標籤是自由字串；這四個是預設選項 */
@@ -34,6 +34,7 @@ export function toBirthInput(p: Person): BirthInput {
     tzOffset: p.tzOffset,
     useTrueSolar: p.useTrueSolar,
     ziMode: p.ziMode,
+    taiwan: CITY_PRESETS.some((c) => c.id === p.cityId && c.taiwan),
   }
 }
 

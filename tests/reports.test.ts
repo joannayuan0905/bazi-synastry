@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { computeChart } from '../src/lib/bazi'
+import { ENGINE_VERSION, computeChart } from '../src/lib/bazi'
 import { SAMPLE_PEOPLE, toBirthInput } from '../src/lib/people'
-import { createReport, defaultReportName, groupSummary, normalizeReport, pairSummary, sortReports } from '../src/lib/reports'
+import { createReport, defaultReportName, groupSummary, normalizeReport, pairSummary, recomputeReport, sortReports } from '../src/lib/reports'
 import { analyzeGroup, analyzePair } from '../src/lib/synastry'
 
 const now = new Date('2026-06-01')
@@ -47,5 +47,21 @@ describe('已存報告：純函式', () => {
     const a = { createdAt: 1 } as never
     const b = { createdAt: 3 } as never
     expect(sortReports([a, b])).toEqual([b, a])
+  })
+
+  it('R-03：報告帶引擎版本；舊報告（未標版本）視為 1，重算後換成目前版本與新分數', () => {
+    const rep = createReport({ mode: 'pair', year: 2026, people: SAMPLE_PEOPLE.slice(0, 2), score: 1, summary: ['舊'], name: 'x', note: '' })
+    expect(rep.engineVersion).toBe(ENGINE_VERSION)
+    const { engineVersion: _drop, ...legacy } = rep
+    void _drop
+    const old = normalizeReport(legacy)!
+    expect(old.engineVersion).toBe(1)
+    const fresh = recomputeReport(old, now)
+    expect(fresh.engineVersion).toBe(ENGINE_VERSION)
+    expect(fresh.score).toBe(analyzePair(refs[0], refs[1]).score)
+    expect(fresh.summary[0]).toBe(`參考契合度 ${fresh.score} / 100`)
+    expect(fresh.id).toBe(old.id)
+    const g = recomputeReport({ ...old, mode: 'group', people: SAMPLE_PEOPLE }, now)
+    expect(g.score).toBe(analyzeGroup(refs).average)
   })
 })

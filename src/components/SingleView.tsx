@@ -4,12 +4,12 @@ import type { PersonRef } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
 import { ElementBars } from './charts'
 import { StrengthCard } from './StrengthCard'
-import { ChartMeta, CopyPromptButton, Panel, PillarTable, SectionTitle, Warnings } from './shared'
+import { ChartMeta, CopyPromptButton, Panel, PillarTable, SectionTitle, Warnings, ZiDualPillars } from './shared'
 
 export function SingleView({ person }: { person: PersonRef }) {
   const { chart } = person
-  const thisYear = new Date().getFullYear()
   const yun = chart.yun
+  const thisYear = yun.currentYear
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -26,6 +26,7 @@ export function SingleView({ person }: { person: PersonRef }) {
         <Panel>
           <SectionTitle aside={`日主 ${chart.dayMaster}（${chart.dayMasterWuXing}）`}>四柱</SectionTitle>
           <PillarTable chart={chart} />
+          <ZiDualPillars chart={chart} />
         </Panel>
         <Panel>
           <SectionTitle>五行分布</SectionTitle>
@@ -61,6 +62,7 @@ export function SingleView({ person }: { person: PersonRef }) {
               return (
                 <li
                   key={d.index}
+                  title={`交運 ${d.start}`}
                   className={cn(
                     'w-[4.6rem] rounded-sm border px-2 py-2.5 text-center',
                     cur ? 'border-primary bg-primary text-primary-foreground' : 'bg-card',
@@ -96,7 +98,10 @@ export function SingleView({ person }: { person: PersonRef }) {
               })}
             </ol>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">歲數為虛歲；起運演算採 lunar-typescript 分鐘精度法。</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            歲數為虛歲；起運演算採 lunar-typescript 分鐘精度法。目前大運以精確交運日為切點
+            {yun.current && `（本步 ${yun.current.start} 交運）`}，目前流年以立春為切點。
+          </p>
         </div>
       </Panel>
     </div>

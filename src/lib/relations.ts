@@ -41,7 +41,7 @@ export type RelationType = (typeof RELATION_TYPES)[number]
 
 export interface Relation {
   type: RelationType
-  /** 例如「甲己合化土」「子午沖」「寅巳刑・無恩之刑」 */
+  /** 例如「甲己合」「子午沖」「寅巳刑・無恩之刑」「寅申沖（兼刑）」 */
   label: string
   /** 和諧（合）或緊張（沖刑害） */
   tone: 'harmony' | 'tension'
@@ -61,7 +61,8 @@ export function stemRelations(a: string, b: string): Relation[] {
   const out: Relation[] = []
   const gg = `${a}${b}`
   const combo = pairIn(STEM_COMBOS, a, b)
-  if (combo) out.push({ type: 'stemCombo', label: `${gg}合化${combo[2]}`, tone: 'harmony', element: combo[2] })
+  // 只寫「甲己合」：合化成不成立要看月令，這版不判
+  if (combo) out.push({ type: 'stemCombo', label: `${gg}合`, tone: 'harmony', element: combo[2] })
   const clash = pairIn(STEM_CLASHES, a, b)
   if (clash) out.push({ type: 'stemClash', label: `${gg}沖`, tone: 'tension' })
   return out
@@ -81,4 +82,30 @@ export function branchRelations(a: string, b: string): Relation[] {
   if (a === b && SELF_PUNISH.includes(a)) out.push({ type: 'punish', label: `${zz}自刑`, tone: 'tension', punish: '自刑' })
   else if (pun) out.push({ type: 'punish', label: `${zz}刑・${pun[2]}`, tone: 'tension', punish: pun[2] })
   return out
+}
+
+/** 「兼〇」用的單字 */
+export const RELATION_VERB: Record<RelationType, '合' | '沖' | '害' | '刑'> = {
+  stemCombo: '合', sixCombo: '合', halfTrine: '合', trine: '合', stemClash: '沖', clash: '沖', harm: '害', punish: '刑',
+}
+
+/**
+ * 同一對干支只計一次分：
+ *  - 全是扣分：取最重的一項（同分依沖 > 害 > 刑）
+ *  - 有加有減（巳申合兼刑）：取淨值，主項為淨值方向中最重的一項
+ * 文字並列其餘關係，例如「寅申沖（兼刑）」「巳申合（兼刑）」。
+ */
+export function mergeRelations(rels: Relation[], pointsOf: (r: Relation) => number): { relation: Relation; points: number } | null {
+  if (!rels.length) return null
+  if (rels.length === 1) return { relation: rels[0], points: pointsOf(rels[0]) }
+  const pts = rels.map(pointsOf)
+  const allNeg = pts.every((p) => p <= 0)
+  const points = allNeg ? Math.min(...pts) : pts.reduce((s, p) => s + p, 0)
+  const rank = (i: number) => (points >= 0 ? -pts[i] : pts[i])
+  const order = rels.map((_, i) => i).sort((i, j) => rank(i) - rank(j) || i - j)
+  const main = rels[order[0]]
+  const also = order.slice(1).map((i) => RELATION_VERB[rels[i].type]).filter((v) => v !== RELATION_VERB[main.type])
+  const head = main.type === 'punish' ? `${main.label.split('・')[0]}` : main.label
+  const label = also.length ? `${head}（兼${[...new Set(also)].join('、')}）` : main.label
+  return { relation: { ...main, label }, points }
 }

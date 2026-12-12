@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Download, Link2, Menu, Moon, Pencil, Plus, Search, Sun, Trash2, Upload, Users, X } from 'lucide-react'
+import { Bookmark, Download, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, Upload, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Toaster } from '@/components/ui/sonner'
+import { BlindPage } from '@/components/BlindPage'
+import { BlindQrFullscreen } from '@/components/BlindQr'
 import { GroupView } from '@/components/GroupView'
 import { PairView, type PairTab } from '@/components/PairView'
 import { PersonDialog } from '@/components/PersonDialog'
@@ -14,7 +16,7 @@ import { ReportsSheet, SaveReportDialog, type SaveDraft } from '@/components/Rep
 import { SingleView } from '@/components/SingleView'
 import { TagChip } from '@/components/TagEditor'
 import { copyText } from '@/components/shared'
-import { computeChart, type Chart } from '@/lib/bazi'
+import { ENGINE_VERSION, computeChart, type Chart } from '@/lib/bazi'
 import {
   allTags,
   exportJson,
@@ -28,9 +30,9 @@ import {
   type StorageKind,
   type Tag,
 } from '@/lib/people'
-import { createReport, defaultReportName, groupSummary, pairSummary, putReport, type SavedReport } from '@/lib/reports'
+import { createReport, defaultReportName, groupSummary, pairSummary, putReport, recomputeReport, type SavedReport } from '@/lib/reports'
 import { LIUNIAN_DEFAULT_YEAR } from '@/lib/rules'
-import { buildShareUrl, modeFor, parseShareHash, type ViewMode } from '@/lib/share'
+import { buildBlindUrl, buildShareUrl, modeFor, parseBlindHash, parseShareHash, type ViewMode } from '@/lib/share'
 import { analyzeGroup, analyzePair, type PersonRef } from '@/lib/synastry'
 import { applyTheme, readTheme, type Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -44,6 +46,8 @@ interface TempView {
   mode: ViewMode
   year: number
   people: Person[]
+  /** 舊版引擎存的報告已重算：原分數 → 新分數 */
+  recomputed?: { from: number; to: number }
 }
 
 function clearHash() {
@@ -72,6 +76,39 @@ function readSelected(): string[] | null {
 }
 
 export default function App() {
+  const [hash, setHash] = useState(() => location.hash)
+  const [theme, setTheme] = useState<Theme>(readTheme)
+  useEffect(() => applyTheme(theme), [theme])
+  useEffect(() => {
+    const h = () => setHash(location.hash)
+    window.addEventListener('hashchange', h)
+    return () => window.removeEventListener('hashchange', h)
+  }, [])
+  // 盲測連結：直接進落地頁，不載入人物清單（也就不會塞範例人物）
+  const blind = useMemo(() => parseBlindHash(hash), [hash])
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+
+  return (
+    <>
+      {blind ? (
+        <BlindPage
+          link={blind}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onExit={() => {
+            clearHash()
+            setHash('')
+          }}
+        />
+      ) : (
+        <Dashboard theme={theme} onToggleTheme={toggleTheme} />
+      )}
+      <Toaster position="bottom-center" theme={theme} />
+    </>
+  )
+}
+
+function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () => void }) {
   const [people, setPeople] = useState<Person[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [storage, setStorage] = useState<StorageKind>('indexeddb')
@@ -85,12 +122,10 @@ export default function App() {
   const [pairTab, setPairTab] = useState<PairTab>('natal')
   const [year, setYear] = useState(LIUNIAN_DEFAULT_YEAR)
   const [temp, setTemp] = useState<TempView | null>(null)
-  const [theme, setTheme] = useState<Theme>(readTheme)
+  const [qrOpen, setQrOpen] = useState(false)
   const [reportsOpen, setReportsOpen] = useState(false)
   const [saveDraft, setSaveDraft] = useState<SaveDraft | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => applyTheme(theme), [theme])
 
   const enterTemp = useCallback((t: TempView) => {
     setTemp(t)
@@ -214,7 +249,17 @@ export default function App() {
 
   const openReport = (r: SavedReport) => {
     setReportsOpen(false)
-    enterTemp({ kind: 'report', title: r.name, mode: r.mode, year: r.year, people: r.people })
+    let recomputed: TempView['recomputed']
+    if (r.engineVersion !== ENGINE_VERSION) {
+      try {
+        const fresh = recomputeReport(r)
+        recomputed = { from: r.score, to: fresh.score }
+        putReport(fresh).catch(() => undefined)
+      } catch {
+        /* 人物資料損壞：照舊開啟，畫面會顯示資料錯誤 */
+      }
+    }
+    enterTemp({ kind: 'report', title: r.name, mode: r.mode, year: r.year, people: r.people, recomputed })
   }
 
   const toggle = (id: string, on: boolean) => {
@@ -436,6 +481,11 @@ export default function App() {
         <p className="text-xs text-muted-foreground">
           {temp.kind === 'share' ? '這些人物只是暫時顯示，尚未存進你的清單。' : '報告為儲存當時的人物快照，不會影響你的清單。'}
         </p>
+        {temp.recomputed && (
+          <p className="mt-1 text-xs text-foreground">
+            已用新版引擎重算（分數 {temp.recomputed.from} → {temp.recomputed.to}）
+          </p>
+        )}
       </div>
       <div className="flex shrink-0 gap-2">
         <Button size="sm" onClick={keepTemp}>存入我的人物清單</Button>
@@ -466,6 +516,19 @@ export default function App() {
               <Link2 className="size-4" />
               <span className="hidden sm:inline">複製分享連結</span>
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 px-2"
+              data-testid="blind-qr-button"
+              onClick={() => setQrOpen(true)}
+              disabled={!refs.length}
+              aria-label="我的盲測 QR"
+              title={refs.length ? `以「${refs[0].name}」產生盲測 QR` : '先勾選一位人物'}
+            >
+              <QrCode className="size-4" />
+              <span className="hidden sm:inline">我的盲測 QR</span>
+            </Button>
             <Button variant="ghost" size="sm" className="gap-1.5 px-2" onClick={() => setReportsOpen(true)} aria-label="已存報告">
               <Bookmark className="size-4" />
               <span className="hidden sm:inline">已存報告</span>
@@ -474,9 +537,10 @@ export default function App() {
               variant="ghost"
               size="icon"
               className="size-8"
+              data-testid="theme-toggle"
               aria-label={theme === 'dark' ? '切換為淺色' : '切換為深色'}
               title={theme === 'dark' ? '切換為淺色' : '切換為深色'}
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onClick={onToggleTheme}
             >
               {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </Button>
@@ -531,8 +595,9 @@ export default function App() {
 
       <SaveReportDialog draft={saveDraft} onOpenChange={(o) => !o && setSaveDraft(null)} onSave={doSave} />
       <ReportsSheet open={reportsOpen} onOpenChange={setReportsOpen} onOpen={openReport} />
-
-      <Toaster position="bottom-center" theme={theme} />
+      {qrOpen && viewPeople[0] && (
+        <BlindQrFullscreen url={buildBlindUrl(viewPeople[0], location.href)} name={viewPeople[0].name} onClose={() => setQrOpen(false)} />
+      )}
     </div>
   )
 }

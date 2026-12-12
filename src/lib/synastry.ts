@@ -1,5 +1,5 @@
-import { PILLAR_LABEL, emptyElements, tenGod, tenGodGroupCounts, type Chart, type Pillar } from './bazi'
-import { TRINES, branchRelations, stemRelations, type RelationType } from './relations'
+import { PILLAR_LABEL, emptyElements, tenGod, tenGodGroupCounts, type Chart, type Pillar, type PillarKey } from './bazi'
+import { TRINES, branchRelations, mergeRelations, stemRelations, type RelationType } from './relations'
 import { analyzeStrength, type FavorRole } from './strength'
 import {
   CATEGORY_CAPS,
@@ -37,6 +37,8 @@ export interface ScoreItem {
   label: string
   /** 例如「A 日干 × B 日干」 */
   where: string
+  /** 干支關係涉及的柱位（a 方、b 方）；盲測去識別化輸出只用這個，不讀 label */
+  pillars?: [PillarKey, PillarKey]
   /** 是否涉及日支（夫妻宮）或日干 */
   spouse: boolean
   /** 是否計入上限內（被封頂者仍列出） */
@@ -125,10 +127,10 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
   for (const pa of a.chart.pillars) {
     for (const pb of b.chart.pillars) {
       const isDay = pa.key === 'day' && pb.key === 'day'
+      const i = isDay ? 1 : 0
       for (const rel of stemRelations(pa.gan, pb.gan)) {
         const cfg = STEM_PTS[rel.type as keyof typeof STEM_PTS]
-        const i = isDay ? 1 : 0
-        push({ category: cfg.cat[i], kind: KIND[rel.type], rule: rel.type, points: cfg.pts[i], label: rel.label, where: where(a, pa, b, pb, '干'), spouse: isDay })
+        push({ category: cfg.cat[i], kind: KIND[rel.type], rule: rel.type, points: cfg.pts[i], label: rel.label, where: where(a, pa, b, pb, '干'), pillars: [pa.key, pb.key], spouse: isDay })
       }
     }
   }
@@ -144,20 +146,23 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
   for (const pa of a.chart.pillars) {
     for (const pb of b.chart.pillars) {
       const sp = pa.key === 'day' && pb.key === 'day'
-      for (const rel of branchRelations(pa.zhi, pb.zhi)) {
-        const cfg = BRANCH_PTS[rel.type as keyof typeof BRANCH_PTS]
-        const i = sp ? 1 : 0
-        push({
-          category: cfg.cat[i],
-          kind: KIND[rel.type],
-          rule: rel.type,
-          detail: rel.punish,
-          points: cfg.pts[i],
-          label: rel.label,
-          where: where(a, pa, b, pb, '支'),
-          spouse: sp,
-        })
-      }
+      const i = sp ? 1 : 0
+      const cfgOf = (t: RelationType) => BRANCH_PTS[t as keyof typeof BRANCH_PTS]
+      // 同一對地支只計一次分（寅申沖兼刑、巳申合兼刑）
+      const m = mergeRelations(branchRelations(pa.zhi, pb.zhi), (r) => cfgOf(r.type).pts[i])
+      if (!m) continue
+      const rel = m.relation
+      push({
+        category: cfgOf(rel.type).cat[i],
+        kind: KIND[rel.type],
+        rule: rel.type,
+        detail: rel.punish,
+        points: m.points,
+        label: rel.label,
+        where: where(a, pa, b, pb, '支'),
+        pillars: [pa.key, pb.key],
+        spouse: sp,
+      })
     }
   }
 

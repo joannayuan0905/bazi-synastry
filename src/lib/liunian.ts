@@ -5,7 +5,7 @@
  */
 import { Solar } from 'lunar-typescript'
 import { GAN_WUXING, PILLAR_LABEL, ZHI_WUXING, tenGod, type Chart, type PillarKey } from './bazi'
-import { branchRelations, stemRelations, type Relation } from './relations'
+import { branchRelations, mergeRelations, stemRelations, type Relation } from './relations'
 import { TRANSIT_TONE, TRANSIT_WEIGHTS as TW, YEAR_RANGE, type WuXing } from './rules'
 import { HIDDEN, analyzeStrength, type FavorRole } from './strength'
 import type { PersonRef } from './synastry'
@@ -107,10 +107,11 @@ export function personTransit(p: PersonRef, gz: GanZhi, kind: '流年' | '流月
       const where = `${kind}${gz.gan} × ${PILLAR_LABEL[pl.key].replace('柱', '')}干${pl.gan}`
       hits.push({ relation: rel, target: pl.key, part: '干', focus: pl.key === 'month' ? '月柱' : null, points: pts, where, text: `${where}：${rel.label}` })
     }
-    for (const rel of branchRelations(gz.zhi, pl.zhi)) {
-      const pts = pl.key === 'day' ? TW.dayBranch[rel.type] ?? 0 : pl.key === 'month' ? TW.monthBranch[rel.type] ?? 0 : 0
+    const table = pl.key === 'day' ? TW.dayBranch : pl.key === 'month' ? TW.monthBranch : {}
+    const m = mergeRelations(branchRelations(gz.zhi, pl.zhi), (r) => table[r.type] ?? 0)
+    if (m) {
       const where = `${kind}${gz.zhi} × ${PILLAR_LABEL[pl.key].replace('柱', '')}支${pl.zhi}`
-      hits.push({ relation: rel, target: pl.key, part: '支', focus, points: pts, where, text: `${where}：${rel.label}` })
+      hits.push({ relation: m.relation, target: pl.key, part: '支', focus, points: m.points, where, text: `${where}：${m.relation.label}` })
     }
   }
   const st = analyzeStrength(c)

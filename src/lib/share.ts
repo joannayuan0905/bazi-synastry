@@ -170,3 +170,26 @@ export function parseShareHash(hash: string): DecodeResult | null {
   if (payload === null) return null
   return decodeShare(payload)
 }
+
+/* ───────────── 盲測 QR 連結 ───────────── */
+
+/**
+ * 盲測落地頁：#blind=<與分享連結相同的單人編碼>。
+ * 遮罩模式：連結內仍是可還原的出生資料，只是畫面上不顯示。
+ */
+export const BLIND_PARAM = 'blind'
+
+export function buildBlindUrl(owner: Person, base: string): string {
+  return `${base.split('#')[0]}#${BLIND_PARAM}=${encodeShare({ mode: 'single', year: new Date().getFullYear(), people: [owner] })}`
+}
+
+export type BlindLink = { ok: true; owner: Person } | { ok: false; error: string }
+
+export function parseBlindHash(hash: string): BlindLink | null {
+  const payload = new URLSearchParams(hash.replace(/^#/, '')).get(BLIND_PARAM)
+  if (payload === null) return null
+  const res = decodeShare(payload)
+  if (!res.ok) return { ok: false, error: res.error }
+  if (res.state.mode !== 'single') return { ok: false, error: '盲測連結格式錯誤' }
+  return { ok: true, owner: res.state.people[0] }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SAMPLE_PEOPLE, normalizePerson, type Person } from '../src/lib/people'
-import { base64UrlDecode, base64UrlEncode, buildShareUrl, decodeShare, encodeShare, modeFor, parseShareHash } from '../src/lib/share'
+import { base64UrlDecode, base64UrlEncode, buildBlindUrl, buildShareUrl, decodeShare, encodeShare, modeFor, parseBlindHash, parseShareHash } from '../src/lib/share'
 
 const birthFields = (p: Person) => ({
   name: p.name, gender: p.gender, date: p.date, time: p.timeUnknown ? '' : p.time, timeUnknown: p.timeUnknown,
@@ -101,5 +101,22 @@ describe('分享連結：不合法輸入一律優雅失敗', () => {
     const p = normalizePerson({ name: '測試', date: '2000-01-01', time: '12:00' })
     const res = decodeShare(encodeShare({ mode: 'single', year: 2026, people: [p] }))
     expect(res.ok).toBe(true)
+  })
+})
+
+describe('盲測 QR 連結', () => {
+  it('#blind= 帶單人資料，來回一致；不影響一般分享連結解析', () => {
+    const url = buildBlindUrl(SAMPLE_PEOPLE[0], 'https://x.test/app/?a=1#s=old')
+    expect(url.startsWith('https://x.test/app/?a=1#blind=')).toBe(true)
+    const hash = url.slice(url.indexOf('#'))
+    const res = parseBlindHash(hash)
+    expect(res?.ok && birthFields(res.owner)).toEqual(birthFields(SAMPLE_PEOPLE[0]))
+    expect(parseShareHash(hash)).toBeNull()
+    expect(parseBlindHash('#s=abc')).toBeNull()
+  })
+  it('壞掉或多人的盲測連結回傳錯誤', () => {
+    expect(parseBlindHash('#blind=@@@')).toMatchObject({ ok: false })
+    const pair = encodeShare({ mode: 'pair', year: 2026, people: SAMPLE_PEOPLE.slice(0, 2) })
+    expect(parseBlindHash(`#blind=${pair}`)).toMatchObject({ ok: false })
   })
 })

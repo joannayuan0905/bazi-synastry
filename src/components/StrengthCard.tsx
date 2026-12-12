@@ -93,7 +93,8 @@ export function StrengthCard({ chart }: { chart: Chart }) {
           )}
         </div>
       </div>
-      <p className="mt-5 text-xs text-muted-foreground">※ {STRENGTH_DISCLAIMER}。權重與門檻見 src/lib/rules.ts。</p>
+      <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。</p>
+      <p className="mt-1 text-xs text-muted-foreground">※ {STRENGTH_DISCLAIMER}。權重與門檻見 src/lib/rules.ts。</p>
     </Panel>
   )
 }

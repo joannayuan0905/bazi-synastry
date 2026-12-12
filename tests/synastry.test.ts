@@ -23,7 +23,7 @@ const gengWu = person('庚', { date: '1949-10-07', time: '15:00', gender: 'femal
 describe('合盤規則', () => {
   it('甲日主 × 己日主：日干五合 +8，並雙向十神互看', () => {
     const r = analyzePair(jiaZi, jiSi)
-    expect(r.items.some((i) => i.text.startsWith('+8 日干五合（甲己合化土'))).toBe(true)
+    expect(r.items.some((i) => i.text.startsWith('+8 日干五合（甲己合・'))).toBe(true)
     expect(r.dayMaster.ab.tenGod).toBe('正財') // 甲看己
     expect(r.dayMaster.ba.tenGod).toBe('正官') // 己看甲
   })

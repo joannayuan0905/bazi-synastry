@@ -57,9 +57,10 @@ export function PersonDialog({
   try {
     const c = computeChart(toBirthInput(p))
     preview = pillarString(c)
+    if (c.tzCorrection) solarNote = `${c.tzCorrection.note}。`
     if (c.trueSolar) {
       const t = c.trueSolar
-      solarNote = `真太陽時 ${fmtLocal(t.solar)}（經度 ${t.longitudeMinutes >= 0 ? '+' : ''}${t.longitudeMinutes.toFixed(1)} 分、均時差 ${t.eotMinutes >= 0 ? '+' : ''}${t.eotMinutes.toFixed(1)} 分）`
+      solarNote += `真太陽時 ${fmtLocal(t.solar)}（經度 ${t.longitudeMinutes >= 0 ? '+' : ''}${t.longitudeMinutes.toFixed(1)} 分、均時差 ${t.eotMinutes >= 0 ? '+' : ''}${t.eotMinutes.toFixed(1)} 分）`
     }
   } catch {
     preview = ''
