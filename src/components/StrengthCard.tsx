@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { Chart } from '@/lib/bazi'
 import { STRENGTH_DISCLAIMER, STRENGTH_THRESHOLDS as T, type WuXing } from '@/lib/rules'
 import { strengthHeadline, yongshenGuide, type FavorRole, type SceneGuide, type SceneItem, type SceneKey } from '@/lib/favorGuide'
+import { specialPatternHints } from '@/lib/llmPayload'
 import { analyzeStrength, type StrengthResult } from '@/lib/strength'
 import type { FavorMatch, PersonRef } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
@@ -62,6 +63,7 @@ export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; i
   const s = analyzeStrength(chart)
   const guide = yongshenGuide(s, chart.hasTime)
   const head = strengthHeadline(s, chart.hasTime)
+  const hints = specialPatternHints(chart)
   return (
     <Panel>
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
@@ -116,6 +118,16 @@ export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; i
         </div>
       </div>
       <SceneTabs scenes={guide.scenes} initial={initialScene} />
+      {hints.length > 0 && (
+        <div data-testid="special-pattern-hints" className="mt-5 border-l-2 border-faint pl-3 text-sm">
+          <h4 className="text-xs font-semibold">疑似特殊格局提示（規則偵測，不下結論）</h4>
+          <ul className="mt-1 space-y-0.5">
+            {hints.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
       <Fold testId="strength-details" summary="判斷依據與說明" className="mt-3">
         {head.score !== null && <ScoreScale score={head.score} />}

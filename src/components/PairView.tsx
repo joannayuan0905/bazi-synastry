@@ -3,13 +3,16 @@ import { ArrowRight, BookmarkPlus, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { liuNianGanZhi } from '@/lib/liunian'
-import { buildPairPrompt } from '@/lib/prompt'
+import { readingScope } from '@/lib/llmCache'
+import { pairKeyTags } from '@/lib/llmPayload'
+import { buildPairPrompt, pairRequest } from '@/lib/prompt'
 import { lensView, relationCounts } from '@/lib/lensView'
 import { LENS_IDS, LENS_LABEL, proseNames, type LensBlock, type LensId } from '@/lib/relationshipLens'
 import { SCORE_DISCLAIMER } from '@/lib/rules'
 import type { PairResult } from '@/lib/synastry'
 import { cn, proseName } from '@/lib/utils'
 import { STATUS_TAG_CLASS, WX_COLOR, WX_FILL, WxMark } from './charts'
+import { AiReadingCard } from './AiReadingCard'
 import { LiuNianPanel } from './LiuNianPanel'
 import { PairDetail } from './PairDetail'
 import { CopyPromptButton, Panel, SectionTitle } from './shared'
@@ -240,6 +243,7 @@ export function PairView({
   year,
   onYearChange,
   onSaveReport,
+  tags,
 }: {
   r: PairResult
   lens: LensId
@@ -249,7 +253,12 @@ export function PairView({
   year: number
   onYearChange: (y: number) => void
   onSaveReport: () => void
+  /** 只進 AI Prompt 的 subject_meta */
+  tags?: { a?: readonly string[]; b?: readonly string[] }
 }) {
+  const request = useMemo(() => pairRequest(r, lens, { tags }), [r, lens, tags])
+  const scope = useMemo(() => readingScope('pair', [r.a.chart, r.b.chart]), [r])
+  const keyTags = useMemo(() => pairKeyTags(r), [r])
   return (
     <div className="space-y-5">
       <div className="space-y-1">
@@ -266,6 +275,7 @@ export function PairView({
         </p>
       </div>
       <LensHero r={r} lens={lens} />
+      <AiReadingCard key={`${scope}|${lens}`} title={`AI 深度合盤・${LENS_LABEL[lens]}視角`} action="AI 深度合盤" request={request} scope={scope} lens={lens} keyTags={keyTags} />
       <Tabs value={tab} onValueChange={(v) => onTabChange(v as PairTab)} className="gap-5">
         <TabsList variant="line" className="h-10 w-full justify-start gap-6 border-b p-0">
           <TabsTrigger value="natal" className="flex-none px-0.5 text-sm data-active:font-semibold">
@@ -288,7 +298,7 @@ export function PairView({
         </p>
         <div className="flex flex-wrap gap-2">
           <SaveReportButton onClick={onSaveReport} />
-          <CopyPromptButton build={() => buildPairPrompt(r, year)} />
+          <CopyPromptButton build={() => buildPairPrompt(r, year, lens)} />
         </div>
       </div>
     </div>

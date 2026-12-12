@@ -1,0 +1,163 @@
+import { useMemo } from 'react'
+import { Copy, KeyRound, RefreshCw, Sparkles, Square, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { useAiConfig, useAiReading, useOpenAiSettings } from '@/lib/aiHooks'
+import type { ReadingState } from '@/lib/aiReading'
+import { readingKey } from '@/lib/llmCache'
+import { PROVIDERS, isReady, modelShortName } from '@/lib/llmConfig'
+import type { KeyTag } from '@/lib/llmPayload'
+import { promptText, type PromptRequest } from '@/lib/prompt'
+import type { LensId } from '@/lib/relationshipLens'
+import { toast } from '@/lib/toast'
+import { Panel, copyText } from './shared'
+import { SafeMarkdown } from './SafeMarkdown'
+
+const fmtTime = (ms: number) => new Date(ms).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+
+export function CopyProPromptButton({ request, variant = 'outline' }: { request: PromptRequest; variant?: 'default' | 'outline' }) {
+  return (
+    <Button
+      variant={variant}
+      data-testid="copy-pro-prompt"
+      className="h-auto min-h-9 max-w-full gap-2 whitespace-normal text-left"
+      onClick={async () => {
+        await copyText(promptText(request))
+        toast.success('已複製', { description: '可直接貼進 Claude／ChatGPT／Gemini' })
+      }}
+    >
+      <Copy className="size-4" />
+      一鍵複製專業論命 Prompt
+    </Button>
+  )
+}
+
+function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
+  const meta = s.meta
+  if (s.phase === 'checking') return <p className="text-xs text-muted-foreground">讀取本機快取…</p>
+  if (s.phase === 'streaming') return <p role="status" className="text-xs text-muted-foreground">生成中・{meta && modelShortName(meta.model)}</p>
+  if (s.phase === 'done' && meta)
+    return (
+      <p data-testid="ai-meta" className="text-xs text-muted-foreground">
+        {meta.fromCache ? '快取結果' : '已生成並存入本機快取'}・{fmtTime(meta.createdAt)}・{PROVIDERS[meta.provider].label} {meta.model}
+      </p>
+    )
+  if (s.phase === 'stopped' || s.phase === 'error')
+    return (
+      <div role="alert" data-testid="ai-error" className="space-y-1 border-l-2 border-foreground/60 pl-3 text-sm">
+        <p className="font-medium">{s.phase === 'stopped' ? '生成已中斷，未儲存快取' : s.error?.message}</p>
+        {s.error?.detail && <p className="text-xs break-all text-muted-foreground">服務回應：{s.error.detail}</p>}
+        <Button size="sm" variant="outline" className="mt-1 gap-1" onClick={onRetry}>
+          <RefreshCw className="size-3.5" />
+          重試
+        </Button>
+      </div>
+    )
+  return null
+}
+
+/**
+ * AI 深度解盤卡片（單人／雙人共用）。
+ * 未設定 Key：客觀關鍵標籤＋一鍵複製 Prompt＋設定 Key；已設定：串流、停止、重新生成、快取標示。
+ */
+export function AiReadingCard({
+  title,
+  action,
+  request,
+  scope,
+  lens,
+  keyTags,
+}: {
+  title: string
+  action: string
+  request: PromptRequest
+  scope: string
+  lens?: LensId
+  keyTags: KeyTag[]
+}) {
+  const config = useAiConfig()
+  const openSettings = useOpenAiSettings()
+  const ready = isReady(config)
+  const target = useMemo(
+    () => (ready ? { key: readingKey({ scope, lens, provider: config.provider, model: config.model, request }), scope, config, request } : null),
+    [ready, scope, lens, config, request],
+  )
+  const { state, ctrl } = useAiReading(target)
+  const streaming = state.phase === 'streaming'
+  const hasResult = state.phase === 'done'
+  const generate = () => ctrl.generate()
+  const clear = async () => {
+    await ctrl.clearScope()
+    toast.success('已清除本盤快取')
+  }
+
+  return (
+    <Panel>
+      <section data-testid="ai-reading" data-mode={request.mode} data-phase={state.phase} aria-labelledby={`ai-title-${request.mode}`}>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b pb-2">
+          <h3 id={`ai-title-${request.mode}`} className="inline-flex items-center gap-1.5 text-sm font-semibold">
+            <Sparkles className="size-4" />
+            {title}
+          </h3>
+          <p className="text-xs text-muted-foreground">AI 全局綜合解讀（可能依特殊格局覆核上方規則初判）</p>
+        </div>
+
+        <dl data-testid="ai-key-tags" className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+          {keyTags.map((t) => (
+            <div key={t.label} className="grid grid-cols-[4.5rem_1fr] gap-x-2">
+              <dt className="text-xs leading-5 text-muted-foreground">{t.label}</dt>
+              <dd className="min-w-0 font-medium">{t.value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {!ready ? (
+            <>
+              <CopyProPromptButton request={request} variant="default" />
+              <Button variant="outline" data-testid="ai-setup" className="h-auto min-h-9 gap-2 whitespace-normal" onClick={openSettings}>
+                <KeyRound className="size-4" />
+                設定自己的 API Key（站內直接解盤）
+              </Button>
+            </>
+          ) : streaming ? (
+            <Button variant="outline" data-testid="ai-stop" className="gap-1.5" onClick={() => ctrl.stop()}>
+              <Square className="size-3.5 fill-current" />
+              停止生成
+            </Button>
+          ) : (
+            <>
+              <Button data-testid="ai-generate" className="gap-1.5" disabled={state.phase === 'checking'} onClick={generate}>
+                {hasResult ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}
+                {hasResult ? '重新生成' : action}
+              </Button>
+              <CopyProPromptButton request={request} />
+              {hasResult && (
+                <Button variant="ghost" data-testid="ai-clear-cache" className="gap-1.5 text-muted-foreground" onClick={clear}>
+                  <Trash2 className="size-3.5" />
+                  清除本盤快取
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+
+        {ready && (
+          <div className="mt-3">
+            <Status s={state} onRetry={generate} />
+          </div>
+        )}
+
+        {state.text && (
+          <div aria-live="polite" aria-busy={streaming} data-testid="ai-output" className="mt-4 border-t border-divider pt-4 text-sm">
+            <SafeMarkdown text={state.text} />
+          </div>
+        )}
+
+        <p className="mt-4 text-xs text-muted-foreground">
+          ※ AI 解讀僅供參考，客觀四柱以上方排盤表為準
+          {ready && `・目前模型：${PROVIDERS[config.provider].label} ${config.model}`}
+        </p>
+      </section>
+    </Panel>
+  )
+}

@@ -1,5 +1,5 @@
 /**
- * 測試用的極簡 IndexedDB 與 localStorage（只實作 src/lib/idb.ts、people.ts 用到的部分）。
+ * 測試用的極簡 IndexedDB 與 localStorage（只實作 src/lib/idb.ts、people.ts、llmCache.ts 用到的部分）。
  * 資料以 structuredClone 存放，模擬真實瀏覽器的序列化行為；重新 import 模組（vi.resetModules）就等於重整頁面。
  */
 type Store = Map<unknown, unknown>
@@ -33,6 +33,11 @@ export function createFakeIndexedDB() {
                   map.set(key, structuredClone(value))
                   return { result: key }
                 },
+                delete: (key: unknown) => {
+                  map.delete(key)
+                  return { result: undefined }
+                },
+                getAll: () => ({ result: [...map.values()].map((v) => structuredClone(v)) }),
               }),
             }
             setTimeout(() => tx.oncomplete?.(), 0)

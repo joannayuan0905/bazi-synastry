@@ -1,0 +1,337 @@
+/**
+ * LLM_SPEC §4.4、§6 D-2／D-3／R-1：三種 SSE 串流、錯誤分類（台灣繁中）、逾時、中止、in-flight lock、max_tokens 上限。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  ERROR_TEXT,
+  LlmError,
+  buildHttpRequest,
+  createRequestGate,
+  createSseParser,
+  interpretEvent,
+  kindForStatus,
+  redact,
+  streamChat,
+  testConnection,
+  type SseEvent,
+} from '../src/lib/llmClient'
+import { defaultConfig, type AiConfig, type ProviderId } from '../src/lib/llmConfig'
+
+const KEY = 'sk-test-secret-999'
+const cfg = (provider: ProviderId, over: Partial<AiConfig> = {}): AiConfig => ({ ...defaultConfig(provider), apiKey: KEY, ...over })
+const REQ = { system: 'SYS', user: 'USER', maxTokens: 1500 }
+
+const enc = new TextEncoder()
+type Init = RequestInit & { headers: Record<string, string>; body: string; signal: AbortSignal }
+
+/** 模擬 fetch：依序吐出 chunks；hold 時不關閉串流（模擬持續生成）；abort 時像瀏覽器一樣讓 read() 失敗 */
+function mockFetch(chunks: string[], opts: { status?: number; hold?: boolean; body?: string } = {}) {
+  const calls: { url: string; init: Init }[] = []
+  let ctrl!: ReadableStreamDefaultController<Uint8Array>
+  const fetchImpl = vi.fn(async (url: string, init: Init) => {
+    calls.push({ url, init })
+    if (opts.status && opts.status >= 400) return new Response(opts.body ?? '', { status: opts.status })
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c
+        for (const ch of chunks) c.enqueue(enc.encode(ch))
+        if (!opts.hold) c.close()
+      },
+    })
+    init.signal.addEventListener('abort', () => ctrl.error(new DOMException('The operation was aborted.', 'AbortError')))
+    return new Response(body, { status: 200 })
+  })
+  return {
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+    calls,
+    push: (s: string) => ctrl.enqueue(enc.encode(s)),
+    fail: (e: Error) => ctrl.error(e),
+  }
+}
+
+const sse = (data: unknown, event?: string) => `${event ? `event: ${event}\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`
+const openaiChunk = (text: string, finish: string | null = null) => sse({ choices: [{ delta: { content: text }, finish_reason: finish }] })
+const geminiChunk = (text: string, finishReason?: string) => sse({ candidates: [{ content: { parts: [{ text }] }, ...(finishReason && { finishReason }) }] })
+const anthropicDelta = (text: string) => sse({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, 'content_block_delta')
+
+const consoleSpies: ReturnType<typeof vi.spyOn>[] = []
+beforeEach(() => {
+  for (const m of ['log', 'error', 'warn', 'info', 'debug'] as const) consoleSpies.push(vi.spyOn(console, m))
+})
+afterEach(() => {
+  // 整個 client 不得有任何 console 輸出（Key 不可能經由 log 外洩）
+  for (const s of consoleSpies) expect(s).not.toHaveBeenCalled()
+  consoleSpies.length = 0
+  vi.restoreAllMocks()
+})
+
+describe('HTTP 請求格式', () => {
+  it('Gemini：streamGenerateContent?alt=sse、x-goog-api-key、maxOutputTokens', () => {
+    const { url, init } = buildHttpRequest(cfg('gemini'), REQ)
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse')
+    expect(init.headers['x-goog-api-key']).toBe(KEY)
+    const body = JSON.parse(init.body)
+    expect(body.generationConfig.maxOutputTokens).toBe(1500)
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 })
+    expect(body.systemInstruction.parts[0].text).toBe('SYS')
+    expect(body.contents[0].parts[0].text).toBe('USER')
+    expect(JSON.parse(buildHttpRequest(cfg('gemini', { model: 'gemini-2.5-pro' }), REQ).init.body).generationConfig.thinkingConfig).toBeUndefined()
+  })
+  it('OpenRouter／OpenAI：chat/completions、Bearer、stream、token 上限', () => {
+    const or = buildHttpRequest(cfg('openrouter'), REQ)
+    expect(or.url).toBe('https://openrouter.ai/api/v1/chat/completions')
+    expect(or.init.headers.authorization).toBe(`Bearer ${KEY}`)
+    expect(JSON.parse(or.init.body)).toMatchObject({ model: 'anthropic/claude-sonnet-4', stream: true, max_tokens: 1500 })
+    const oa = buildHttpRequest(cfg('openai'), REQ)
+    expect(oa.url).toBe('https://api.openai.com/v1/chat/completions')
+    expect(JSON.parse(oa.init.body)).toMatchObject({ stream: true, max_completion_tokens: 1500 })
+    expect(JSON.parse(oa.init.body).messages).toEqual([
+      { role: 'system', content: 'SYS' },
+      { role: 'user', content: 'USER' },
+    ])
+  })
+  it('Anthropic：/v1/messages、官方瀏覽器直連標頭、max_tokens', () => {
+    const { url, init } = buildHttpRequest(cfg('anthropic'), { ...REQ, maxTokens: 1800 })
+    expect(url).toBe('https://api.anthropic.com/v1/messages')
+    expect(init.headers['x-api-key']).toBe(KEY)
+    expect(init.headers['anthropic-version']).toBe('2023-06-01')
+    expect(init.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
+    expect(JSON.parse(init.body)).toMatchObject({ max_tokens: 1800, system: 'SYS', stream: true })
+  })
+  it('自訂端點：用使用者的 Base URL；沒填 Key 就不送 Authorization', () => {
+    const c = { ...defaultConfig('custom'), model: 'llama3.1', baseUrl: 'http://localhost:11434/v1/' }
+    const { url, init } = buildHttpRequest(c, REQ)
+    expect(url).toBe('http://localhost:11434/v1/chat/completions')
+    expect(init.headers.authorization).toBeUndefined()
+    expect(JSON.parse(init.body).max_tokens).toBe(1500)
+  })
+})
+
+describe('SSE parser', () => {
+  const collect = (chunks: string[]) => {
+    const out: SseEvent[] = []
+    const p = createSseParser((e) => out.push(e))
+    for (const c of chunks) p.push(c)
+    p.end()
+    return out
+  }
+  it('跨塊切斷的行、事件、多行 data 都能組回', () => {
+    const ev = collect(['event: a\nda', 'ta: 1\ndata: 2\n', '\ndata: x', 'y\n\n'])
+    expect(ev).toEqual([
+      { event: 'a', data: '1\n2' },
+      { event: 'message', data: 'xy' },
+    ])
+  })
+  it('\\r\\n 被切在兩塊之間不會多出空事件或丟失 event 名稱', () => {
+    expect(collect(['event: message_stop\r', '\ndata: {}\r\n\r', '\n'])).toEqual([{ event: 'message_stop', data: '{}' }])
+  })
+  it('註解行（OpenRouter keep-alive）忽略；最後沒有空行也會送出', () => {
+    expect(collect([': OPENROUTER PROCESSING\n\n', 'data: end'])).toEqual([{ event: 'message', data: 'end' }])
+  })
+  it('逐字元餵入結果相同', () => {
+    const s = `${openaiChunk('你好')}${sse('[DONE]')}`
+    expect(collect([...s])).toEqual(collect([s]))
+  })
+})
+
+describe('三種串流格式的事件解讀', () => {
+  it('OpenAI 相容：delta.content、finish_reason、[DONE]', () => {
+    expect(interpretEvent('openai', { event: 'message', data: JSON.stringify({ choices: [{ delta: { content: '甲' } }] }) })).toEqual({ text: '甲' })
+    expect(interpretEvent('openai', { event: 'message', data: JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) })).toEqual({ finishReason: 'stop', done: true })
+    expect(interpretEvent('openai', { event: 'message', data: '[DONE]' })).toEqual({ done: true })
+    expect(interpretEvent('openai', { event: 'message', data: JSON.stringify({ error: { message: 'quota' } }) })).toEqual({ error: 'quota' })
+  })
+  it('Gemini：parts 文字（略過思考內容）、finishReason、被拒絕', () => {
+    const data = JSON.stringify({ candidates: [{ content: { parts: [{ text: '想', thought: true }, { text: '乙' }] }, finishReason: 'STOP' }] })
+    expect(interpretEvent('gemini', { event: 'message', data })).toEqual({ text: '乙', finishReason: 'STOP', done: true })
+    expect(interpretEvent('gemini', { event: 'message', data: JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }) }).error).toContain('SAFETY')
+  })
+  it('Anthropic：content_block_delta、message_delta stop_reason、message_stop、error', () => {
+    expect(interpretEvent('anthropic', { event: 'x', data: JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: '丙' } }) })).toEqual({ text: '丙' })
+    expect(interpretEvent('anthropic', { event: 'x', data: JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }) })).toEqual({ finishReason: 'end_turn' })
+    expect(interpretEvent('anthropic', { event: 'x', data: JSON.stringify({ type: 'message_stop' }) })).toEqual({ done: true })
+    expect(interpretEvent('anthropic', { event: 'x', data: JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }) })).toEqual({ error: 'Overloaded' })
+    expect(interpretEvent('anthropic', { event: 'ping', data: JSON.stringify({ type: 'ping' }) })).toEqual({})
+  })
+  it('非 JSON 的雜訊不會拋例外', () => {
+    expect(interpretEvent('gemini', { event: 'message', data: 'garbage' })).toEqual({})
+  })
+})
+
+describe('streamChat：逐段輸出與結束訊號', () => {
+  const cases: [ProviderId, string[]][] = [
+    ['openrouter', [openaiChunk('## 一'), openaiChunk('\n段落'), openaiChunk('', 'stop'), sse('[DONE]')]],
+    ['gemini', [geminiChunk('## 一'), geminiChunk('\n段落', 'STOP')]],
+    [
+      'anthropic',
+      [
+        sse({ type: 'message_start', message: {} }, 'message_start'),
+        anthropicDelta('## 一'),
+        anthropicDelta('\n段落'),
+        sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }, 'message_delta'),
+        sse({ type: 'message_stop' }, 'message_stop'),
+      ],
+    ],
+  ]
+  for (const [provider, chunks] of cases)
+    it(`${provider}：逐段回呼、完整結束才 resolve`, async () => {
+      const { fetchImpl, calls } = mockFetch(chunks)
+      const seen: string[] = []
+      const res = await streamChat(cfg(provider), REQ, { fetchImpl, onText: (full) => seen.push(full) })
+      expect(res.text).toBe('## 一\n段落')
+      expect(seen).toEqual(['## 一', '## 一\n段落'])
+      expect(calls).toHaveLength(1)
+    })
+
+  it('串流結束但沒有結束訊號（斷線）：拋 incomplete，不當成完整結果', async () => {
+    const { fetchImpl } = mockFetch([openaiChunk('寫到一半')])
+    await expect(streamChat(cfg('openai'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'incomplete', message: ERROR_TEXT.incomplete })
+  })
+  it('有結束訊號但沒有內容：拋 empty', async () => {
+    const { fetchImpl } = mockFetch([sse('[DONE]')])
+    await expect(streamChat(cfg('openai'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'empty' })
+  })
+  it('串流中途收到服務錯誤事件：拋 provider 並帶原因（遮蔽 Key）', async () => {
+    const { fetchImpl } = mockFetch([anthropicDelta('a'), sse({ type: 'error', error: { message: `bad key ${KEY}` } }, 'error')])
+    const err = (await streamChat(cfg('anthropic'), REQ, { fetchImpl }).catch((e) => e)) as LlmError
+    expect(err.kind).toBe('provider')
+    expect(err.detail).toBe('bad key ***')
+  })
+  it('設定不完整不發請求', async () => {
+    const { fetchImpl, calls } = mockFetch([])
+    await expect(streamChat(defaultConfig('gemini'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'config' })
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('錯誤分類與台灣繁中引導（D-2）', () => {
+  it('狀態碼對應', () => {
+    expect(kindForStatus(401)).toBe('auth')
+    expect(kindForStatus(403)).toBe('auth')
+    expect(kindForStatus(429)).toBe('rate')
+    expect(kindForStatus(404)).toBe('endpoint')
+    expect(kindForStatus(400, '{"error":{"message":"API key not valid. Please pass a valid API key."}}')).toBe('auth')
+    expect(kindForStatus(400, '{"error":{"message":"model not found"}}')).toBe('bad-request')
+    expect(kindForStatus(503)).toBe('server')
+  })
+  it('文案符合規格', () => {
+    expect(ERROR_TEXT.auth).toBe('API Key 無效或權限不足，請檢查後重試')
+    expect(ERROR_TEXT.rate).toBe('已達 API 頻率或額度上限，請稍後再試或更換模型')
+    expect(ERROR_TEXT.network).toBe('瀏覽器無法直連此端點（常見於 CORS 限制或網路中斷）；若使用 Anthropic 建議改用 OpenRouter，或直接使用一鍵複製 Prompt')
+  })
+  for (const [status, kind] of [
+    [401, 'auth'],
+    [429, 'rate'],
+    [404, 'endpoint'],
+    [500, 'server'],
+  ] as const)
+    it(`HTTP ${status} → ${kind}，帶服務端原因且遮蔽 Key`, async () => {
+      const { fetchImpl } = mockFetch([], { status, body: JSON.stringify({ error: { message: `Incorrect API key provided: ${KEY}` } }) })
+      const err = (await streamChat(cfg('openai'), REQ, { fetchImpl }).catch((e) => e)) as LlmError
+      expect(err).toBeInstanceOf(LlmError)
+      expect(err.kind).toBe(kind)
+      expect(err.status).toBe(status)
+      expect(err.message).toBe(ERROR_TEXT[kind])
+      expect(err.detail).toBe('Incorrect API key provided: ***')
+      expect(`${err.message}${err.detail}`).not.toContain(KEY)
+    })
+  it('fetch 拋 TypeError（CORS／斷網）→ network', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+    await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'network', message: ERROR_TEXT.network })
+  })
+  it('串流讀到一半斷網 → network', async () => {
+    const { fetchImpl, fail } = mockFetch([openaiChunk('一')], { hold: true })
+    const seen: string[] = []
+    const p = streamChat(cfg('openai'), REQ, { fetchImpl, onText: (t) => seen.push(t) })
+    await vi.waitFor(() => expect(seen).toEqual(['一']))
+    fail(new TypeError('network error'))
+    await expect(p).rejects.toMatchObject({ kind: 'network' })
+  })
+  it('等不到回應 → 逾時（timeout），不會無限轉圈', async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init: Init) => new Promise<Response>((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    ) as unknown as typeof fetch
+    await expect(streamChat(cfg('gemini'), REQ, { fetchImpl, idleTimeoutMs: 20 })).rejects.toMatchObject({ kind: 'timeout' })
+  })
+  it('串流開始後停住超過閒置時間 → 逾時', async () => {
+    const { fetchImpl } = mockFetch([geminiChunk('開頭')], { hold: true })
+    await expect(streamChat(cfg('gemini'), REQ, { fetchImpl, idleTimeoutMs: 20 })).rejects.toMatchObject({ kind: 'timeout' })
+  })
+  it('redact：短字串不處理，長 Key 全部遮蔽', () => {
+    expect(redact(`a ${KEY} b ${KEY}`, KEY)).toBe('a *** b ***')
+    expect(redact('abc', '')).toBe('abc')
+  })
+})
+
+describe('中止（停止生成／切換對象）', () => {
+  it('外部 signal abort：立即拋 aborted，回呼不再收到文字', async () => {
+    const { fetchImpl, push } = mockFetch([openaiChunk('一')], { hold: true })
+    const ctrl = new AbortController()
+    const seen: string[] = []
+    const p = streamChat(cfg('openai'), REQ, { fetchImpl, signal: ctrl.signal, onText: (t) => seen.push(t) })
+    await vi.waitFor(() => expect(seen).toEqual(['一']))
+    ctrl.abort()
+    await expect(p).rejects.toMatchObject({ kind: 'aborted' })
+    expect(() => push(openaiChunk('二'))).toThrow()
+    expect(seen).toEqual(['一'])
+  })
+  it('已中止的 signal 不發請求', async () => {
+    const { fetchImpl, calls } = mockFetch([])
+    const ctrl = new AbortController()
+    ctrl.abort()
+    await expect(streamChat(cfg('openai'), REQ, { fetchImpl, signal: ctrl.signal })).rejects.toMatchObject({ kind: 'aborted' })
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('測試連線', () => {
+  it('送 max 8 token 的最小請求，回報延遲', async () => {
+    const { fetchImpl, calls } = mockFetch([geminiChunk('OK', 'STOP')])
+    let t = 1000
+    const res = await testConnection(cfg('gemini'), { fetchImpl, now: () => (t += 120) })
+    expect(res.latencyMs).toBe(120)
+    expect(JSON.parse(calls[0].init.body).generationConfig.maxOutputTokens).toBe(8)
+  })
+  it('401 回報具體原因', async () => {
+    const { fetchImpl } = mockFetch([], { status: 401 })
+    await expect(testConnection(cfg('openrouter'), { fetchImpl })).rejects.toMatchObject({ kind: 'auth' })
+  })
+  it('端點沒回應 → 逾時', async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init: Init) => new Promise<Response>((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    ) as unknown as typeof fetch
+    await expect(testConnection(cfg('custom', { model: 'm' }), { fetchImpl, timeoutMs: 20 })).rejects.toMatchObject({ kind: 'timeout' })
+  })
+})
+
+describe('in-flight lock 與 1 秒節流（D-3）', () => {
+  it('進行中不能再開；結束後 1 秒內也不能；過了 1 秒才可以', () => {
+    let t = 0
+    const g = createRequestGate(1000, () => t)
+    const a = g.begin()
+    expect(a).not.toBeNull()
+    expect(g.busy).toBe(true)
+    for (let i = 0; i < 4; i++) expect(g.begin()).toBeNull()
+    g.end(a!.id)
+    t = 500
+    expect(g.begin()).toBeNull()
+    t = 1000
+    const b = g.begin()
+    expect(b!.id).toBe(a!.id + 1)
+  })
+  it('abort：中止 signal、釋放鎖，舊 id 不再是目前請求', () => {
+    let t = 0
+    const g = createRequestGate(0, () => t)
+    const a = g.begin()!
+    g.abort()
+    expect(a.signal.aborted).toBe(true)
+    expect(g.isCurrent(a.id)).toBe(false)
+    t = 1
+    const b = g.begin()!
+    expect(g.isCurrent(b.id)).toBe(true)
+    g.end(a.id)
+    expect(g.isCurrent(b.id)).toBe(true)
+  })
+})

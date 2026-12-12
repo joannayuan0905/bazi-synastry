@@ -1,18 +1,25 @@
+import { useMemo } from 'react'
 import { UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { readingScope } from '@/lib/llmCache'
+import { singleKeyTags } from '@/lib/llmPayload'
 import { ELEMENT_WEIGHT_NOTE } from '@/lib/rules'
-import { buildSinglePrompt } from '@/lib/prompt'
+import { singleRequest } from '@/lib/prompt'
 import type { PersonRef } from '@/lib/synastry'
+import { AiReadingCard } from './AiReadingCard'
 import { ElementBars } from './charts'
 import { PersonalityCard } from './PersonalityCard'
 import { StrengthCard } from './StrengthCard'
 import { YunPanel } from './YunPanel'
-import { ChartMeta, CopyPromptButton, Panel, PillarTable, SectionTitle, SelfBadge, Warnings, ZiDualPillars } from './shared'
+import { ChartMeta, Fold, Panel, PillarTable, SectionTitle, SelfBadge, Warnings, ZiDualPillars } from './shared'
 
-/** self：只有清單裡的人物才有（分享／報告暫時檢視不能設本人） */
-export function SingleView({ person, self }: { person: PersonRef; self?: { isSelf: boolean; onToggle: () => void } }) {
+/** self：只有清單裡的人物才有（分享／報告暫時檢視不能設本人）；tags 只進 AI Prompt 的 subject_meta */
+export function SingleView({ person, self, tags }: { person: PersonRef; self?: { isSelf: boolean; onToggle: () => void }; tags?: readonly string[] }) {
   const { chart } = person
   const yun = chart.yun
+  const request = useMemo(() => singleRequest(person, tags), [person, tags])
+  const scope = useMemo(() => readingScope('single', [chart]), [chart])
+  const keyTags = useMemo(() => singleKeyTags(chart), [chart])
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -38,11 +45,10 @@ export function SingleView({ person, self }: { person: PersonRef; self?: { isSel
           </div>
           <ChartMeta chart={chart} />
         </div>
-        <CopyPromptButton build={() => buildSinglePrompt(person)} />
       </div>
       <Warnings chart={chart} />
 
-      {/* v1.2.1 第一屏：四柱＋五行分布 → 本命性格 → 喜用神／忌神 → 大運流年 */}
+      {/* 第一屏：四柱＋五行分布 → AI 深度解盤 →（收合）規則版性格 → 喜用神／忌神 → 大運流年 */}
       {/* 以容器寬度（而非視窗）決定並排：字體放大 200% 時 rem 跟著放大，會自動改成上下堆疊 */}
       <div className="@container">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -66,7 +72,11 @@ export function SingleView({ person, self }: { person: PersonRef; self?: { isSel
         </div>
       </div>
 
-      <PersonalityCard chart={chart} />
+      <AiReadingCard key={scope} title="AI 深度解盤・本命" action="AI 深度解盤" request={request} scope={scope} keyTags={keyTags} />
+
+      <Fold testId="personality-fold" summary="規則版性格速寫（簡版，僅供對照）">
+        <PersonalityCard chart={chart} />
+      </Fold>
 
       <StrengthCard chart={chart} />
 

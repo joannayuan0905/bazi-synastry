@@ -3,6 +3,7 @@ import { computeChart, type BirthInput } from '../src/lib/bazi'
 import { SCORE_BASELINE, CATEGORY_CAPS, FAVOR_WEIGHTS } from '../src/lib/rules'
 import { analyzeStrength } from '../src/lib/strength'
 import { analyzeGroup, analyzePair, type PersonRef } from '../src/lib/synastry'
+import { aliasPair } from '../src/lib/llmPayload'
 import { buildGroupPrompt, buildPairPrompt, buildSinglePrompt } from '../src/lib/prompt'
 import { randomCharts, scoreStats } from './calibration'
 
@@ -157,7 +158,8 @@ describe('群組', () => {
     expect(p).toContain('甲子')
     const pp = buildPairPrompt(g.pairs[0])
     expect(pp).toContain('參考契合度')
-    expect(pp).toContain(g.pairs[0].items[0].text)
+    // 互動明細以「甲方／乙方」代稱寫入，真名只在 subject_meta
+    expect(pp).toContain(aliasPair(g.pairs[0]).items[0].text)
     expect(p).toContain('自動喜用神')
   })
 

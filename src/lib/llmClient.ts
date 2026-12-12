@@ -1,0 +1,377 @@
+/**
+ * 瀏覽器直連 LLM：fetch + ReadableStream 串流，統一解析 OpenAI 相容（OpenRouter、Ollama）、Gemini、Anthropic 三種 SSE。
+ * 只有收到結束訊號（[DONE]／finishReason／message_stop）才算完整；錯誤一律轉成台灣繁中的 LlmError。
+ */
+import { PROVIDERS, configIssue, normalizeBaseUrl, type AiConfig, type WireFormat } from './llmConfig'
+
+export interface ChatRequest {
+  system: string
+  user: string
+  maxTokens: number
+}
+
+export type LlmErrorKind = 'config' | 'auth' | 'rate' | 'endpoint' | 'bad-request' | 'server' | 'network' | 'timeout' | 'incomplete' | 'empty' | 'provider' | 'aborted'
+
+export const ERROR_TEXT: Record<LlmErrorKind, string> = {
+  config: 'AI 設定不完整，請先到「AI 設定」完成設定',
+  auth: 'API Key 無效或權限不足，請檢查後重試',
+  rate: '已達 API 頻率或額度上限，請稍後再試或更換模型',
+  endpoint: '找不到端點或模型，請確認 Base URL 與模型 ID',
+  'bad-request': '請求被拒絕，請確認模型 ID 是否正確、是否支援串流',
+  server: 'AI 服務暫時異常，請稍後再試',
+  network: '瀏覽器無法直連此端點（常見於 CORS 限制或網路中斷）；若使用 Anthropic 建議改用 OpenRouter，或直接使用一鍵複製 Prompt',
+  timeout: '等候回應逾時（30 秒沒有收到內容），請檢查網路或換個模型再試',
+  incomplete: '連線中斷，回應不完整，未儲存快取',
+  empty: '模型沒有回傳任何內容，請換個模型再試',
+  provider: 'AI 服務回報錯誤',
+  aborted: '生成已中斷，未儲存快取',
+}
+
+export class LlmError extends Error {
+  readonly kind: LlmErrorKind
+  readonly status?: number
+  /** 服務端回的原因（已遮蔽 Key），可顯示在小字 */
+  readonly detail?: string
+  constructor(kind: LlmErrorKind, opts: { status?: number; detail?: string } = {}) {
+    super(ERROR_TEXT[kind])
+    this.name = 'LlmError'
+    this.kind = kind
+    this.status = opts.status
+    this.detail = opts.detail
+  }
+}
+
+export function kindForStatus(status: number, body = ''): LlmErrorKind {
+  if (status === 401 || status === 403) return 'auth'
+  if (status === 429) return 'rate'
+  // Gemini 的無效 Key 回 400
+  if (status === 400 && /api[ _-]?key/i.test(body)) return 'auth'
+  if (status === 404) return 'endpoint'
+  if (status >= 500) return 'server'
+  return 'bad-request'
+}
+
+/** 遮蔽字串裡出現的 Key */
+export function redact(text: string, apiKey: string): string {
+  return apiKey.length >= 4 ? text.split(apiKey).join('***') : text
+}
+
+function errorMessageOf(body: string): string {
+  try {
+    const j = JSON.parse(body) as unknown
+    const e = Array.isArray(j) ? (j[0] as { error?: unknown })?.error : (j as { error?: unknown })?.error
+    if (typeof e === 'string') return e
+    if (e && typeof (e as { message?: unknown }).message === 'string') return (e as { message: string }).message
+  } catch {
+    // 不是 JSON：用原文
+  }
+  return body
+}
+
+const DETAIL_MAX = 200
+
+async function httpError(res: Response, apiKey: string): Promise<LlmError> {
+  const body = await res.text().catch(() => '')
+  const detail = redact(errorMessageOf(body), apiKey).replace(/\s+/g, ' ').trim().slice(0, DETAIL_MAX)
+  return new LlmError(kindForStatus(res.status, body), { status: res.status, detail: detail || undefined })
+}
+
+/* ───────────── HTTP 請求 ───────────── */
+
+export interface HttpRequest {
+  url: string
+  init: { method: 'POST'; headers: Record<string, string>; body: string }
+}
+
+const baseOf = (cfg: AiConfig) => (cfg.provider === 'custom' ? normalizeBaseUrl(cfg.baseUrl) ?? '' : PROVIDERS[cfg.provider].baseUrl)
+
+export function buildHttpRequest(cfg: AiConfig, req: ChatRequest): HttpRequest {
+  const format = PROVIDERS[cfg.provider].format
+  const base = baseOf(cfg)
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (format === 'gemini') {
+    const model = cfg.model.replace(/^models\//, '')
+    headers['x-goog-api-key'] = cfg.apiKey
+    const generationConfig: Record<string, unknown> = { maxOutputTokens: req.maxTokens }
+    // 2.5 Flash 的思考 token 也算在上限內，關掉避免正文被截斷
+    if (/^gemini-2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }
+    return {
+      url: `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+      init: {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: req.system }] },
+          contents: [{ role: 'user', parts: [{ text: req.user }] }],
+          generationConfig,
+        }),
+      },
+    }
+  }
+  if (format === 'anthropic') {
+    headers['x-api-key'] = cfg.apiKey
+    headers['anthropic-version'] = '2023-06-01'
+    headers['anthropic-dangerous-direct-browser-access'] = 'true'
+    return {
+      url: `${base}/v1/messages`,
+      init: {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model: cfg.model, max_tokens: req.maxTokens, system: req.system, messages: [{ role: 'user', content: req.user }], stream: true }),
+      },
+    }
+  }
+  if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`
+  // OpenAI 新模型只認 max_completion_tokens；OpenRouter、Ollama 等相容端點用 max_tokens
+  const limit = cfg.provider === 'openai' ? { max_completion_tokens: req.maxTokens } : { max_tokens: req.maxTokens }
+  return {
+    url: `${base}/chat/completions`,
+    init: {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: [
+          { role: 'system', content: req.system },
+          { role: 'user', content: req.user },
+        ],
+        stream: true,
+        ...limit,
+      }),
+    },
+  }
+}
+
+/* ───────────── SSE ───────────── */
+
+export interface SseEvent {
+  event: string
+  data: string
+}
+
+/** 逐塊餵入文字，遇到空行就送出一個事件；跨塊斷行（含 \r\n 被切開）都能處理 */
+export function createSseParser(onEvent: (e: SseEvent) => void) {
+  let buf = ''
+  let event = ''
+  let data: string[] = []
+  const line = (l: string) => {
+    if (l === '') {
+      if (data.length) onEvent({ event: event || 'message', data: data.join('\n') })
+      event = ''
+      data = []
+      return
+    }
+    if (l.startsWith(':')) return
+    const i = l.indexOf(':')
+    const field = i < 0 ? l : l.slice(0, i)
+    const value = i < 0 ? '' : l.slice(i + 1).replace(/^ /, '')
+    if (field === 'data') data.push(value)
+    else if (field === 'event') event = value
+  }
+  return {
+    push(chunk: string) {
+      buf += chunk
+      for (;;) {
+        const m = /\r\n|\r|\n/.exec(buf)
+        if (!m) break
+        // 結尾單獨的 \r 可能是 \r\n 的前半，等下一塊
+        if (m[0] === '\r' && m.index === buf.length - 1) break
+        line(buf.slice(0, m.index))
+        buf = buf.slice(m.index + m[0].length)
+      }
+    },
+    end() {
+      if (buf) line(buf.replace(/\r$/, ''))
+      buf = ''
+      line('')
+    },
+  }
+}
+
+export interface StreamDelta {
+  text?: string
+  /** 收到任一種結束訊號 */
+  done?: boolean
+  finishReason?: string
+  error?: string
+}
+
+type Json = Record<string, unknown>
+
+function parseJson(data: string): Json | null {
+  try {
+    const j = JSON.parse(data) as unknown
+    return j && typeof j === 'object' ? (j as Json) : null
+  } catch {
+    return null
+  }
+}
+
+const errText = (e: unknown) => (typeof e === 'string' ? e : typeof (e as Json)?.message === 'string' ? ((e as Json).message as string) : '服務回報錯誤')
+
+export function interpretEvent(format: WireFormat, ev: SseEvent): StreamDelta {
+  if (format === 'openai' && ev.data.trim() === '[DONE]') return { done: true }
+  const j = parseJson(ev.data)
+  if (!j) return {}
+  if (j.error) return { error: errText(j.error) }
+  if (format === 'anthropic') {
+    const delta = j.delta as Json | undefined
+    if (j.type === 'content_block_delta' && delta?.type === 'text_delta') return { text: String(delta.text ?? '') }
+    if (j.type === 'message_delta' && typeof delta?.stop_reason === 'string') return { finishReason: delta.stop_reason }
+    if (j.type === 'message_stop') return { done: true }
+    return {}
+  }
+  if (format === 'gemini') {
+    const cand = (j.candidates as Json[] | undefined)?.[0]
+    const parts = ((cand?.content as Json | undefined)?.parts as Json[] | undefined) ?? []
+    const text = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text as string).join('')
+    const reason = typeof cand?.finishReason === 'string' ? cand.finishReason : undefined
+    const blocked = (j.promptFeedback as Json | undefined)?.blockReason
+    if (blocked) return { error: `內容被拒絕（${String(blocked)}）` }
+    return { ...(text && { text }), ...(reason && { finishReason: reason, done: true }) }
+  }
+  const choice = (j.choices as Json[] | undefined)?.[0]
+  const text = (choice?.delta as Json | undefined)?.content
+  const reason = choice?.finish_reason
+  return { ...(typeof text === 'string' && text && { text }), ...(typeof reason === 'string' && { finishReason: reason, done: true }) }
+}
+
+/* ───────────── 串流呼叫 ───────────── */
+
+export const IDLE_TIMEOUT_MS = 30_000
+export const TEST_TIMEOUT_MS = 10_000
+
+export interface StreamOptions {
+  signal?: AbortSignal
+  onText?: (full: string, delta: string) => void
+  idleTimeoutMs?: number
+  fetchImpl?: typeof fetch
+}
+
+export interface StreamResult {
+  text: string
+}
+
+/**
+ * 30 秒內沒收到任何資料就逾時（每收到一塊重新計時）。
+ * 正常結束才 resolve；被中止、斷線、沒有結束訊號一律拋 LlmError。
+ */
+export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOptions = {}): Promise<StreamResult> {
+  if (configIssue(cfg)) throw new LlmError('config', { detail: configIssue(cfg)! })
+  const { url, init } = buildHttpRequest(cfg, req)
+  const format = PROVIDERS[cfg.provider].format
+  const ctrl = new AbortController()
+  const onAbort = () => ctrl.abort()
+  if (opts.signal?.aborted) throw new LlmError('aborted')
+  opts.signal?.addEventListener('abort', onAbort)
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const arm = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timedOut = true
+      ctrl.abort()
+    }, opts.idleTimeoutMs ?? IDLE_TIMEOUT_MS)
+  }
+  let text = ''
+  let finished = false
+  let providerError: string | null = null
+  const parser = createSseParser((ev) => {
+    const d = interpretEvent(format, ev)
+    if (d.error) providerError ??= d.error
+    if (d.done) finished = true
+    if (d.text) {
+      text += d.text
+      opts.onText?.(text, d.text)
+    }
+  })
+  arm()
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(url, { ...init, signal: ctrl.signal })
+    if (!res.ok) throw await httpError(res, cfg.apiKey)
+    if (!res.body) throw new LlmError('incomplete')
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      arm()
+      parser.push(decoder.decode(value, { stream: true }))
+      if (providerError) {
+        await reader.cancel().catch(() => {})
+        break
+      }
+    }
+    parser.push(decoder.decode())
+    parser.end()
+    if (providerError) throw new LlmError('provider', { detail: redact(providerError, cfg.apiKey).slice(0, DETAIL_MAX) })
+    if (!finished) throw new LlmError('incomplete')
+    if (!text.trim()) throw new LlmError('empty')
+    return { text }
+  } catch (e) {
+    if (opts.signal?.aborted) throw new LlmError('aborted')
+    if (timedOut) throw new LlmError('timeout')
+    if (e instanceof LlmError) throw e
+    throw new LlmError('network')
+  } finally {
+    clearTimeout(timer)
+    opts.signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+/** 測試連線：送最小請求（max 8 token），只看 HTTP 狀態，不讀完內容 */
+export async function testConnection(cfg: AiConfig, opts: { fetchImpl?: typeof fetch; timeoutMs?: number; now?: () => number } = {}): Promise<{ latencyMs: number }> {
+  if (configIssue(cfg)) throw new LlmError('config', { detail: configIssue(cfg)! })
+  const now = opts.now ?? (() => performance.now())
+  const { url, init } = buildHttpRequest(cfg, { system: '只回覆 OK', user: 'OK', maxTokens: 8 })
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? TEST_TIMEOUT_MS)
+  const start = now()
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(url, { ...init, signal: ctrl.signal })
+    if (!res.ok) throw await httpError(res, cfg.apiKey)
+    await res.body?.cancel().catch(() => {})
+    return { latencyMs: Math.round(now() - start) }
+  } catch (e) {
+    if (ctrl.signal.aborted) throw new LlmError('timeout', { detail: '10 秒內沒有回應' })
+    if (e instanceof LlmError) throw e
+    throw new LlmError('network')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/* ───────────── in-flight lock ───────────── */
+
+export const REGENERATE_THROTTLE_MS = 1000
+
+/**
+ * 每張 AI 卡片一個：同時只允許一個請求，結束後 1 秒內不能再發（防連點）。
+ * 每次 begin 產生新的 AbortController 與遞增 id；寫入畫面或快取前用 isCurrent(id) 確認沒被取代。
+ */
+export function createRequestGate(throttleMs = REGENERATE_THROTTLE_MS, now = () => Date.now()) {
+  let seq = 0
+  let active: { id: number; ctrl: AbortController } | null = null
+  let lastStart = -Infinity
+  return {
+    begin(): { id: number; signal: AbortSignal } | null {
+      if (active || now() - lastStart < throttleMs) return null
+      lastStart = now()
+      active = { id: ++seq, ctrl: new AbortController() }
+      return { id: active.id, signal: active.ctrl.signal }
+    },
+    end(id: number) {
+      if (active?.id === id) active = null
+    },
+    abort() {
+      active?.ctrl.abort()
+      active = null
+    },
+    isCurrent: (id: number) => active?.id === id,
+    get busy() {
+      return active !== null
+    },
+  }
+}
+
+export type RequestGate = ReturnType<typeof createRequestGate>

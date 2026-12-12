@@ -1,0 +1,177 @@
+/**
+ * LLM_SPEC §2、§6 R-2：BYOK 5 種 Provider 設定、localStorage 獨立 namespace、一鍵清除 Key、
+ * Key 不進分享連結／JSON 匯出／已存報告／Prompt。
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { computeChart } from '../src/lib/bazi'
+import { buildHttpRequest } from '../src/lib/llmClient'
+import {
+  AI_CONFIG_KEY,
+  PROVIDERS,
+  PROVIDER_IDS,
+  clearKey,
+  configIssue,
+  defaultConfig,
+  isReady,
+  loadConfig,
+  modelShortName,
+  normalizeBaseUrl,
+  normalizeConfig,
+  saveConfig,
+  type AiConfig,
+} from '../src/lib/llmConfig'
+import { SAMPLE_PEOPLE, exportJson, toBirthInput } from '../src/lib/people'
+import { pairRequest, promptText, singleRequest } from '../src/lib/prompt'
+import { createReport } from '../src/lib/reports'
+import { base64UrlDecode, buildBlindUrl, buildShareUrl, encodeShare } from '../src/lib/share'
+import { analyzePair } from '../src/lib/synastry'
+import { createFakeLocalStorage } from './helpers/fakeStorage'
+
+const SECRET = 'sk-test-secret-999'
+const now = new Date('2026-06-01')
+const refs = SAMPLE_PEOPLE.map((p) => ({ id: p.id, name: p.name, chart: computeChart(toBirthInput(p), now) }))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
+
+describe('5 種 Provider', () => {
+  it('Gemini／OpenRouter／OpenAI／Anthropic／自訂 OpenAI-compatible，各有預設模型與說明', () => {
+    expect(PROVIDER_IDS).toEqual(['gemini', 'openrouter', 'openai', 'anthropic', 'custom'])
+    expect(PROVIDERS.gemini.models).toEqual(['gemini-2.5-flash', 'gemini-2.5-pro'])
+    expect(PROVIDERS.openrouter.baseUrl).toBe('https://openrouter.ai/api/v1')
+    expect(PROVIDERS.openrouter.models).toContain('anthropic/claude-sonnet-4')
+    expect(PROVIDERS.openai.models).toEqual(['gpt-4.1', 'gpt-4.1-mini'])
+    expect(PROVIDERS.anthropic.models).toContain('claude-sonnet-4-20250514')
+    expect(PROVIDERS.custom.models).toEqual([])
+  })
+  it('Anthropic 與自訂端點都有清楚的 CORS 提示', () => {
+    expect(PROVIDERS.anthropic.note).toContain('CORS')
+    expect(PROVIDERS.anthropic.note).toContain('OpenRouter')
+    expect(PROVIDERS.anthropic.note).toContain('一鍵複製 Prompt')
+    expect(PROVIDERS.custom.note).toContain('OLLAMA_ORIGINS=*')
+  })
+  it('只有自訂端點的 Key 是選填', () => {
+    for (const id of PROVIDER_IDS) expect(PROVIDERS[id].keyRequired).toBe(id !== 'custom')
+    expect(isReady({ ...defaultConfig('custom'), model: 'llama3.1' })).toBe(true)
+    expect(isReady(defaultConfig('gemini'))).toBe(false)
+    expect(isReady({ ...defaultConfig('gemini'), apiKey: SECRET })).toBe(true)
+  })
+  it('設定檢查：缺 Key、缺模型、Base URL 不合法', () => {
+    expect(configIssue(defaultConfig('openai'))).toBe('請先貼上 API Key')
+    expect(configIssue({ ...defaultConfig('openai'), apiKey: 'k', model: '' })).toBe('請選擇或輸入模型 ID')
+    expect(configIssue({ ...defaultConfig('custom'), model: 'm', baseUrl: 'javascript:alert(1)' })).toMatch(/Base URL/)
+    expect(configIssue({ ...defaultConfig('custom'), model: 'm', baseUrl: 'ftp://x' })).toMatch(/Base URL/)
+  })
+  it('Base URL 只接受 http(s)，去掉結尾斜線', () => {
+    expect(normalizeBaseUrl('http://localhost:11434/v1/')).toBe('http://localhost:11434/v1')
+    expect(normalizeBaseUrl(' https://proxy.example.com/api ')).toBe('https://proxy.example.com/api')
+    expect(normalizeBaseUrl('not a url')).toBeNull()
+  })
+  it('模型短名：去 provider 前綴與日期尾碼', () => {
+    expect(modelShortName('anthropic/claude-sonnet-4')).toBe('claude-sonnet-4')
+    expect(modelShortName('claude-sonnet-4-20250514')).toBe('claude-sonnet-4')
+    expect(modelShortName('gemini-2.5-flash')).toBe('gemini-2.5-flash')
+  })
+  it('自訂模型 ID 原樣保留（新模型不用改程式）', () => {
+    expect(normalizeConfig({ provider: 'openrouter', model: 'some/new-model-2027', apiKey: 'k' }).model).toBe('some/new-model-2027')
+  })
+})
+
+describe('localStorage：獨立 key、驗證、一鍵清除', () => {
+  it('只寫入 bazi.ai.config.v1 一個 key', () => {
+    const ls = createFakeLocalStorage()
+    saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET }, ls)
+    expect(Object.keys(ls.dump())).toEqual([AI_CONFIG_KEY])
+    expect(AI_CONFIG_KEY).toBe('bazi.ai.config.v1')
+    expect(loadConfig(ls)).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', baseUrl: '', apiKey: SECRET })
+  })
+  it('壞資料、未知 provider、型別錯誤一律回預設，不拋例外', () => {
+    const ls = createFakeLocalStorage()
+    ls.setItem(AI_CONFIG_KEY, '{not json')
+    expect(loadConfig(ls)).toEqual(defaultConfig())
+    ls.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'evil', apiKey: 123, model: ['x'] }))
+    expect(loadConfig(ls)).toEqual(defaultConfig())
+    expect(loadConfig(null)).toEqual(defaultConfig())
+  })
+  it('非自訂 provider 不保留 Base URL（避免把 Key 送到別處）', () => {
+    expect(normalizeConfig({ provider: 'openai', baseUrl: 'https://attacker.example', apiKey: 'k' }).baseUrl).toBe('')
+  })
+  it('一鍵清除 Key：localStorage 裡不再有 Key，Provider 與模型保留', () => {
+    const ls = createFakeLocalStorage()
+    const c = saveConfig({ ...defaultConfig('anthropic'), apiKey: SECRET }, ls)
+    const after = clearKey(c, ls)
+    expect(after.apiKey).toBe('')
+    expect(after.provider).toBe('anthropic')
+    expect(JSON.stringify(ls.dump())).not.toContain(SECRET)
+    expect(loadConfig(ls).apiKey).toBe('')
+  })
+  it('全站設定狀態：clearKey 同步清 localStorage 與記憶體，並通知訂閱者', async () => {
+    const ls = createFakeLocalStorage()
+    vi.stubGlobal('localStorage', ls)
+    const { aiConfigStore } = await import('../src/lib/llmConfig')
+    const seen: AiConfig[] = []
+    const off = aiConfigStore.subscribe(() => seen.push(aiConfigStore.get()))
+    aiConfigStore.set({ ...defaultConfig('gemini'), apiKey: SECRET })
+    expect(aiConfigStore.get().apiKey).toBe(SECRET)
+    aiConfigStore.clearKey()
+    expect(aiConfigStore.get().apiKey).toBe('')
+    expect(JSON.stringify(ls.dump())).not.toContain(SECRET)
+    expect(seen.map((c) => c.apiKey)).toEqual([SECRET, ''])
+    off()
+  })
+  it('重整頁面（重新載入模組）後讀回同一份設定；清除後重整欄位全空', async () => {
+    const ls = createFakeLocalStorage()
+    vi.stubGlobal('localStorage', ls)
+    const m1 = await import('../src/lib/llmConfig')
+    m1.aiConfigStore.set({ ...defaultConfig('openai'), apiKey: SECRET })
+    vi.resetModules()
+    const m2 = await import('../src/lib/llmConfig')
+    expect(m2.aiConfigStore.get().apiKey).toBe(SECRET)
+    m2.aiConfigStore.clearKey()
+    vi.resetModules()
+    const m3 = await import('../src/lib/llmConfig')
+    expect(m3.aiConfigStore.get().apiKey).toBe('')
+  })
+})
+
+describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
+  // 本機已存一組 Key：匯出、分享、報告都不能讀到它
+  saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET }, createFakeLocalStorage())
+  const people = SAMPLE_PEOPLE
+  const pair = analyzePair(refs[0], refs[1])
+
+  it('JSON 匯出／備份只含人物', () => {
+    const json = exportJson(people)
+    expect(json).not.toContain(SECRET)
+    expect(json).not.toContain(AI_CONFIG_KEY)
+    expect(Object.keys(JSON.parse(json))).toEqual(['app', 'version', 'exportedAt', 'people'])
+  })
+  it('分享連結、盲測連結、已存報告都不含 Key', () => {
+    const share = buildShareUrl({ mode: 'pair', year: 2026, people: people.slice(0, 2) }, 'https://x.test/#old')
+    const group = encodeShare({ mode: 'group', year: 2026, people })
+    const blind = buildBlindUrl(people[0], 'https://x.test/')
+    const outputs = [
+      share,
+      base64UrlDecode(share.split('#s=')[1]),
+      base64UrlDecode(group),
+      base64UrlDecode(blind.split('#blind=')[1]),
+      JSON.stringify(createReport({ name: 'r', note: '', mode: 'pair', year: 2026, people: people.slice(0, 2), score: 60, summary: [] })),
+    ]
+    for (const o of outputs) expect(o).not.toContain(SECRET)
+  })
+  it('Prompt（站內呼叫與一鍵複製）永遠不含 Key', () => {
+    for (const t of [promptText(singleRequest(refs[0])), promptText(pairRequest(pair, 'business'))]) expect(t).not.toContain(SECRET)
+  })
+  it('Key 只放 HTTP Header，不進 URL 與 body', () => {
+    for (const provider of PROVIDER_IDS) {
+      const cfg: AiConfig = { ...defaultConfig(provider), model: 'm', apiKey: SECRET }
+      const { url, init } = buildHttpRequest(cfg, singleRequest(refs[0]))
+      expect(url).not.toContain(SECRET)
+      expect(init.body).not.toContain(SECRET)
+      expect(Object.values(init.headers).join('|')).toContain(SECRET)
+    }
+  })
+})
+

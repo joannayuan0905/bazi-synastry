@@ -1,11 +1,12 @@
 /**
- * 共用的 IndexedDB 開啟器：人物（kv）與已存報告（reports）放在同一個 DB。
- * 版本 2 新增 reports store；兩個模組必須用同一版本號開啟，否則會 VersionError。
+ * 共用的 IndexedDB 開啟器：人物（kv）、已存報告（reports）與 AI 解盤快取（ai）放在同一個 DB。
+ * 版本 2 新增 reports store、版本 3 新增 ai store；所有模組必須用同一版本號開啟，否則會 VersionError。
  */
 export const DB_NAME = 'bazi-synastry'
-export const DB_VERSION = 2
+export const DB_VERSION = 3
 export const KV_STORE = 'kv'
 export const REPORTS_STORE = 'reports'
+export const AI_STORE = 'ai'
 
 let pending: Promise<IDBDatabase> | null = null
 
@@ -18,6 +19,7 @@ export function openDb(): Promise<IDBDatabase> {
       const db = req.result
       if (!db.objectStoreNames.contains(KV_STORE)) db.createObjectStore(KV_STORE)
       if (!db.objectStoreNames.contains(REPORTS_STORE)) db.createObjectStore(REPORTS_STORE, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(AI_STORE)) db.createObjectStore(AI_STORE)
     }
     req.onsuccess = () => {
       const db = req.result

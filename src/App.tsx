@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Download, GripVertical, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, TriangleAlert, Upload, UserRound, Users, X } from 'lucide-react'
+import { Bookmark, Download, GripVertical, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sparkles, Sun, Trash2, TriangleAlert, Upload, UserRound, Users, X } from 'lucide-react'
 import {
   DndContext,
   KeyboardSensor,
@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Toaster } from '@/components/ui/sonner'
+import { AiSettingsPanel, AiStatusLabel } from '@/components/AiSettings'
 import { BlindPage } from '@/components/BlindPage'
 import { BlindQrFullscreen } from '@/components/BlindQr'
 import { GroupView } from '@/components/GroupView'
@@ -28,6 +29,7 @@ import { ReportsSheet, SaveReportDialog, type SaveDraft } from '@/components/Rep
 import { SingleView } from '@/components/SingleView'
 import { TagChip } from '@/components/TagEditor'
 import { SelfBadge, copyText } from '@/components/shared'
+import { AiSettingsContext } from '@/lib/aiHooks'
 import { ENGINE_VERSION, computeChart, type Chart } from '@/lib/bazi'
 import {
   allTags,
@@ -78,6 +80,7 @@ function HeaderAction({
   short,
   full,
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof Button> & { icon: React.ReactNode; short: string; full?: string }) {
   return (
@@ -92,6 +95,7 @@ function HeaderAction({
       {icon}
       <span className={cn(full && 'sm:hidden')}>{short}</span>
       {full && <span className="hidden sm:inline">{full}</span>}
+      {children}
     </Button>
   )
 }
@@ -221,6 +225,8 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const [temp, setTemp] = useState<TempView | null>(null)
   const [qrOpen, setQrOpen] = useState(false)
   const [reportsOpen, setReportsOpen] = useState(false)
+  const [aiOpen, setAiOpen] = useState(false)
+  const aiSettings = useMemo(() => ({ open: () => setAiOpen(true) }), [])
   const [saveDraft, setSaveDraft] = useState<SaveDraft | null>(null)
   const [lensPick, setLensPick] = useState<{ key: string; lens: LensId } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -312,6 +318,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const pairKey = `${temp ? 'temp:' : ''}${refs.map((r) => r.id).join('|')}`
   const lens: LensId =
     lensPick && lensPick.key === pairKey ? lensPick.lens : viewPeople.length === 2 ? defaultLens(viewPeople[0], viewPeople[1]) : 'partner'
+  const pairTags = useMemo(() => ({ a: viewPeople[0]?.tags, b: viewPeople[1]?.tags }), [viewPeople])
   const group = useMemo(() => (refs.length >= 3 ? analyzeGroup(refs) : null), [refs])
   const mode = modeFor(refs.length, pairTab === 'liunian')
 
@@ -693,7 +700,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
             </div>
           </div>
         )}
-        <SingleView key={src ? personViewKey(src) : refs[0].id} person={refs[0]} self={own && { isSelf: !!own.isSelf, onToggle: () => toggleSelf(own) }} />
+        <SingleView key={src ? personViewKey(src) : refs[0].id} person={refs[0]} tags={src?.tags} self={own && { isSelf: !!own.isSelf, onToggle: () => toggleSelf(own) }} />
       </>
     )
   }
@@ -708,6 +715,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
         year={year}
         onYearChange={setYear}
         onSaveReport={openSave}
+        tags={pairTags}
       />
     )
   else if (group) main = <GroupView g={group} onSaveReport={openSave} />
@@ -761,6 +769,17 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
             />
             <HeaderAction icon={<Bookmark className="size-4" />} short="報告" full="已存報告" onClick={() => setReportsOpen(true)} aria-label="已存報告" />
             <HeaderAction
+              data-testid="ai-settings-button"
+              icon={<Sparkles className="size-4" />}
+              short="AI"
+              full="AI 設定"
+              className="relative"
+              onClick={() => setAiOpen(true)}
+              title="AI 設定：用自己的 API Key 站內解盤"
+            >
+              <AiStatusLabel className="text-xs font-normal text-muted-foreground" />
+            </HeaderAction>
+            <HeaderAction
               data-testid="theme-toggle"
               icon={theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
               short={theme === 'dark' ? '淺色' : '深色'}
@@ -780,7 +799,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
         <main className="min-w-0 flex-1 px-4 py-5 sm:px-8 lg:px-10">
           <div className="mx-auto max-w-6xl">
             {banner}
-            {main}
+            <AiSettingsContext.Provider value={aiSettings}>{main}</AiSettingsContext.Provider>
           </div>
         </main>
       </div>
@@ -835,6 +854,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
 
       <SaveReportDialog draft={saveDraft} onOpenChange={(o) => !o && setSaveDraft(null)} onSave={doSave} />
       <ReportsSheet open={reportsOpen} onOpenChange={setReportsOpen} onOpen={openReport} />
+      <AiSettingsPanel open={aiOpen} onOpenChange={setAiOpen} />
       {qrOpen && (
         <BlindQrFullscreen
           target={qrTarget}
