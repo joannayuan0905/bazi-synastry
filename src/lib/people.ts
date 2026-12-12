@@ -41,6 +41,14 @@ export function toBirthInput(p: Person): BirthInput {
   }
 }
 
+/**
+ * 單人命盤的畫面 key：人物 id ＋所有會影響排盤的出生欄位。
+ * 編輯人物（例如切到「時辰不明」）後 key 一定改變，整個命盤畫面重新掛載，不會殘留上一版的展開狀態或分數。
+ */
+export function personViewKey(p: Pick<Person, 'id' | 'date' | 'time' | 'timeUnknown' | 'gender' | 'cityId' | 'longitude' | 'tzOffset' | 'useTrueSolar' | 'ziMode'>): string {
+  return [p.id, p.date, p.timeUnknown ? 'notime' : p.time, p.gender, p.cityId, p.longitude, p.tzOffset, p.useTrueSolar ? 'solar' : 'clock', p.ziMode].join('|')
+}
+
 export function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -451,4 +459,34 @@ export function movePerson<T extends { id: string }>(list: T[], fromId: string, 
 /** 新增或更新：已存在的 id 原位覆蓋，新的人放最後 */
 export function upsertPerson(list: Person[], p: Person): Person[] {
   return list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]
+}
+
+/* ───────────── v1.2.1：首次新增與引導 ───────────── */
+
+/**
+ * 儲存人物後的勾選狀態（純函式）：
+ * - 編輯：勾選不變。
+ * - 新增第一位真實人物（清單裡原本只有範例或是空的）：只勾這個人 → 直接看他的單人命盤，不跟範例配成合盤。
+ * - 其他新增：接在原本勾選的後面（沿用舊行為）。
+ */
+export function selectionAfterSave(before: Person[], selected: string[], saved: Person, isNew: boolean): string[] {
+  if (!isNew) return selected
+  const firstReal = !saved.sample && !before.some((p) => !p.sample)
+  return firstReal ? [saved.id] : [...selected.filter((id) => id !== saved.id), saved.id]
+}
+
+export interface OnboardingHint {
+  /** 正在看的人還不是本人、清單裡也還沒有本人 → 提示「設為本人」 */
+  setSelf: boolean
+  /** 清單裡還有範例人物 → 提示一鍵清掉 */
+  clearSamples: boolean
+}
+
+/** 單人命盤上方的新手引導；看的是範例人物、或兩件事都已完成、或使用者按過「知道了」就不顯示 */
+export function onboardingHint(people: Person[], viewingId: string | null, dismissed: boolean): OnboardingHint | null {
+  if (dismissed || !viewingId) return null
+  const viewing = people.find((p) => p.id === viewingId)
+  if (!viewing || viewing.sample) return null
+  const hint = { setSelf: !people.some((p) => p.isSelf), clearSamples: people.some((p) => p.sample) }
+  return hint.setSelf || hint.clearSamples ? hint : null
 }

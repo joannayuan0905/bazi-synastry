@@ -133,7 +133,7 @@ describe('白話運勢解說 explainFortune', () => {
     const f = explainFortune(c, '甲子', '流年')
     expect(f.relations.some((r) => r.label === '子午沖' && r.where.includes('日支'))).toBe(true)
     expect(f.domains.love).toContain('伴侶')
-    expect(f.domains.health).toContain('臨時打亂')
+    expect(f.domains.health).toContain('臨時變動')
   })
 
   it('干支格式錯誤會拋出', () => {

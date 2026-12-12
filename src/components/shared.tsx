@@ -22,17 +22,21 @@ export async function copyText(text: string) {
   }
 }
 
+/** 次要動作：外框按鈕＋白話說明，不搶命盤主視覺 */
 export function CopyPromptButton({ build, className }: { build: () => string; className?: string }) {
   return (
     <Button
-      className={cn('h-auto min-h-8 max-w-full gap-2 whitespace-normal text-left shadow-none', className)}
+      variant="outline"
+      data-testid="copy-prompt"
+      className={cn('h-auto min-h-9 max-w-full gap-2 whitespace-normal text-left font-normal text-muted-foreground shadow-none hover:text-foreground', className)}
+      title="複製一段整理好的命盤文字，貼到 ChatGPT 等 AI 對話裡請它幫你解讀"
       onClick={async () => {
         await copyText(build())
-        toast.success('已複製！', { description: '貼到任一 AI 對話中即可請它解盤' })
+        toast.success('已複製！', { description: '貼到任一 AI 對話中，就能請它幫你解讀' })
       }}
     >
       <Copy className="size-4" />
-      一鍵複製 AI 解盤 Prompt
+      複製命盤文字，請 AI 幫忙解讀
     </Button>
   )
 }
@@ -68,7 +72,7 @@ export function Glyph({ ch, wx, className }: { ch: string; wx: keyof typeof WX_C
   return (
     <span className={cn('inline-flex items-baseline leading-none', className)}>
       <span className="glyph" style={{ color: WX_COLOR[wx] }}>{ch}</span>
-      <span className="ml-0.5 w-2.5 text-[10px] font-normal text-faint">{wx}</span>
+      <span className="ml-0.5 w-3 text-xs font-normal text-muted-foreground">{wx}</span>
     </span>
   )
 }
@@ -76,7 +80,7 @@ export function Glyph({ ch, wx, className }: { ch: string; wx: keyof typeof WX_C
 /** 「本人」徽章：中性外框小字，不加色 */
 export function SelfBadge({ className }: { className?: string }) {
   return (
-    <span data-testid="self-badge" className={cn('inline-flex shrink-0 items-center rounded-sm border border-foreground/25 px-1 text-[10.5px] leading-4 font-medium text-foreground', className)}>
+    <span data-testid="self-badge" className={cn('inline-flex shrink-0 items-center rounded-sm border border-foreground/25 px-1 text-xs leading-4 font-medium text-foreground', className)}>
       本人
     </span>
   )
@@ -118,7 +122,7 @@ export function GanZhi({ gz, className }: { gz: string; className?: string }) {
   )
 }
 
-const Char = ({ ch, wx }: { ch: string; wx: keyof typeof WX_COLOR }) => <Glyph ch={ch} wx={wx} className="pl-3 text-3xl sm:text-4xl" />
+const Char = ({ ch, wx }: { ch: string; wx: keyof typeof WX_COLOR }) => <Glyph ch={ch} wx={wx} className="pl-3.5 text-3xl sm:text-4xl" />
 
 /** 傳統四柱表：由右至左為年月日時的直式排法在手機上不易閱讀，這裡採左→右「時日月年」傳統順序 */
 export function PillarTable({ chart }: { chart: Chart }) {
@@ -202,11 +206,11 @@ export function MiniChart({ name, chart }: { name: string; chart: Chart }) {
           const p = chart.pillars.find((x) => x.key === k)
           return (
             <div key={k} className={cn('rounded-md border bg-card pt-1 pb-1.5', k === 'day' && 'border-day-border bg-day')}>
-              <div className="text-[10.5px] tracking-[0.1em] text-faint">{PILLAR_LABEL[k].replace('柱', '')}</div>
+              <div className="text-xs tracking-[0.1em] text-muted-foreground">{PILLAR_LABEL[k].replace('柱', '')}</div>
               {p ? (
                 <div className="flex flex-col items-center gap-1 pt-0.5 text-[21px] leading-[1.25]">
-                  <Glyph ch={p.gan} wx={p.ganWuXing} className="pl-3" />
-                  <Glyph ch={p.zhi} wx={p.zhiWuXing} className="pl-3" />
+                  <Glyph ch={p.gan} wx={p.ganWuXing} className="pl-3.5" />
+                  <Glyph ch={p.zhi} wx={p.zhiWuXing} className="pl-3.5" />
                 </div>
               ) : (
                 <div className="glyph flex flex-col items-center gap-1 pt-0.5 text-[21px] leading-[1.25] text-faint">
@@ -257,15 +261,15 @@ export function ZiDualPillars({ chart }: { chart: Chart }) {
             <div key={r.mode} className={cn('rounded-md border px-3 py-2', on ? 'border-day-border bg-day' : 'border-dashed')}>
               <dt className="flex items-center justify-between gap-2 text-xs">
                 <span className={cn(on ? 'font-medium text-foreground' : 'text-muted-foreground')}>{r.label}</span>
-                {on && <span className="rounded-sm bg-primary px-1.5 py-px text-[10.5px] text-primary-foreground">目前採用</span>}
+                {on && <span className="rounded-sm bg-primary px-1.5 py-px text-xs text-primary-foreground">目前採用</span>}
               </dt>
               <dd className={cn('glyph mt-1 text-2xl tracking-[0.08em]', !on && 'text-muted-foreground')}>{r.gz}</dd>
-              <dd className="text-[11px] text-muted-foreground">{r.hint}</dd>
+              <dd className="text-xs text-muted-foreground">{r.hint}</dd>
             </div>
           )
         })}
       </dl>
-      <p className="mt-2 text-[11px] text-muted-foreground">要換派別，請在「編輯人物」的「子時換日」切換。</p>
+      <p className="mt-2 text-xs text-muted-foreground">要換派別，請在「編輯人物」的「子時換日」切換。</p>
     </div>
   )
 }

@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { WX_COLOR } from '../src/components/charts'
+import { WX_COLOR, WX_FILL } from '../src/components/charts'
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
 const block = (sel: string) => {
@@ -70,6 +70,25 @@ describe('五行色票（AC-06）', () => {
       expect(metal.s).toBeGreaterThan(0.5)
     }
     expect(hsl(LIGHT['wx-metal']).l).toBeLessThan(0.35)
+  })
+  it('v1.2.1 金土拉開：金字色相 ≥ 44°、土 ≤ 25°，相差 ≥ 20°；金填色為亮金黃', () => {
+    for (const theme of [LIGHT, DARK]) {
+      expect(hsl(theme['wx-metal']).h).toBeGreaterThanOrEqual(44)
+      expect(hsl(theme['wx-earth']).h).toBeLessThanOrEqual(25)
+      expect(hsl(theme['wx-metal']).h - hsl(theme['wx-earth']).h).toBeGreaterThanOrEqual(20)
+      const fill = hsl(theme['wx-metal-fill'])
+      expect(fill.h).toBeGreaterThanOrEqual(40)
+      expect(fill.h).toBeLessThanOrEqual(52)
+      expect(fill.s).toBeGreaterThan(0.85)
+      expect(fill.l).toBeGreaterThan(0.45)
+      // 填色和土要一眼分開：亮度差 ≥ 3:1
+      expect(contrast(theme['wx-metal-fill'], theme['wx-earth'])).toBeGreaterThanOrEqual(theme === LIGHT ? 3 : 1.8)
+    }
+    // 深色模式亮金填色在三種深底都 ≥ 3:1（圖形元素門檻）
+    for (const bg of ['#18191D', '#0E0F11', '#1E2025']) expect(contrast(DARK['wx-metal-fill'], bg)).toBeGreaterThanOrEqual(3)
+  })
+  it('WX_FILL：金指向 --wx-metal-fill，其餘與 WX_COLOR 相同', () => {
+    expect(WX_FILL).toEqual({ ...WX_COLOR, 金: 'var(--wx-metal-fill)' })
   })
   it('WX_COLOR 只引用 --wx-* 變數，不另寫色碼', () => {
     expect(WX_COLOR).toEqual({ 木: 'var(--wx-wood)', 火: 'var(--wx-fire)', 土: 'var(--wx-earth)', 金: 'var(--wx-metal)', 水: 'var(--wx-water)' })

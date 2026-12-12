@@ -102,9 +102,9 @@ export function YunPanel({ chart }: { chart: Chart }) {
                   <GanZhi gz={d.ganZhi[0]} className="block text-xl leading-tight" />
                   <GanZhi gz={d.ganZhi[1]} className="block text-xl leading-tight" />
                   <div data-testid="dayun-meta" className={cn(d.endYear < thisYear && !on && !cur && 'opacity-55')}>
-                    <div className={cn('mt-1.5 text-[11px] tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{d.startAge} 歲</div>
-                    <div className={cn('text-[11px] tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{d.startYear}</div>
-                    <div className={cn('h-4 text-[10px] leading-4', on || cur ? 'text-foreground' : 'text-muted-foreground')}>{cur ? '目前' : ''}</div>
+                    <div className={cn('mt-1.5 text-xs tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{d.startAge} 歲</div>
+                    <div className={cn('text-xs tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{d.startYear}</div>
+                    <div className={cn('h-4 text-xs leading-4', on || cur ? 'text-foreground' : 'text-muted-foreground')}>{cur ? '目前' : ''}</div>
                   </div>
                 </button>
               </li>
@@ -148,8 +148,8 @@ export function YunPanel({ chart }: { chart: Chart }) {
                   >
                     <div className={cn('mx-auto mb-1.5 size-2 rounded-full', cur ? 'bg-foreground ring-4 ring-foreground/10' : 'bg-border')} />
                     <GanZhi gz={l.ganZhi} className="block text-base" />
-                    <div className={cn('text-[11px] tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{l.year}</div>
-                    <div className="text-[11px] tabular text-muted-foreground">{l.age} 歲</div>
+                    <div className={cn('text-xs tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{l.year}</div>
+                    <div className="text-xs tabular text-muted-foreground">{l.age} 歲</div>
                   </button>
                 </li>
               )
@@ -157,8 +157,8 @@ export function YunPanel({ chart }: { chart: Chart }) {
           </ol>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          點大運或流年可切換解說。歲數為虛歲；起運演算採 lunar-typescript 分鐘精度法。目前大運以精確交運日為切點
-          {yun.current && `（本步 ${yun.current.start} 交運）`}，目前流年以立春為切點。
+          點大運或流年可切換解說。歲數為虛歲（出生就算 1 歲）；幾歲起運，是依出生到前後節氣的時間推算。目前大運從實際交運那天算起
+          {yun.current && `（本步 ${yun.current.start} 交運）`}，流年從每年立春開始算。
         </p>
       </div>
 

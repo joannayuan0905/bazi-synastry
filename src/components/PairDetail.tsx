@@ -214,7 +214,9 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
       </div>
 
       <Panel>
-        <SectionTitle aside="每一條都可展開：白話意義、默契亮點、容易卡關、溝通建議">干支互動・白話解讀</SectionTitle>
+        <SectionTitle aside="白話意義、默契亮點、容易卡關、溝通建議">干支互動・白話解讀</SectionTitle>
+        <p className="text-sm text-muted-foreground">重點已整理在上方的關係答案；想看每一條刑沖合害的細節再展開。</p>
+        <Fold testId="relations-list" summary={`展開 ${relItems.length} 條刑沖合害明細`} className="mt-3">
         <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
           {GROUPS.map((g) => {
             const list = relItems.filter((i) => g.kinds.includes(i.kind))
@@ -237,6 +239,7 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
             )
           })}
         </div>
+        </Fold>
       </Panel>
 
       <Panel>

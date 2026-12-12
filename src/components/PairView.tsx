@@ -128,7 +128,7 @@ export function PairView({
         <LensHero r={r} lens={lens} />
         <div className={cn('mt-3 flex flex-col items-start gap-1.5 border-t pt-3 sm:flex-row sm:items-center sm:justify-between')}>
           <p className="max-w-md text-[11px] text-muted-foreground">
-            Prompt 含兩人喜用神與 {year} {liuNianGanZhi(year).ganZhi}年流年、流月重點。{SCORE_DISCLAIMER}
+            複製給 AI 的文字含兩人喜用神與 {year} {liuNianGanZhi(year).ganZhi}年流年、流月重點。{SCORE_DISCLAIMER}
           </p>
           <div className="flex flex-wrap gap-2">
             <SaveReportButton onClick={onSaveReport} />

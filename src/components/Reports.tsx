@@ -121,7 +121,7 @@ export function ReportsSheet({ open, onOpenChange, onOpen }: { open: boolean; on
         <SheetContent side="right" className="w-full gap-0 bg-background sm:max-w-md">
           <SheetHeader className="border-b">
             <SheetTitle>已存報告</SheetTitle>
-            <SheetDescription>報告存在這台裝置的 IndexedDB，不會上傳。</SheetDescription>
+            <SheetDescription>報告只存在這台裝置的瀏覽器裡，不會上傳。</SheetDescription>
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-4 py-3">
             {list === null ? null : list.length === 0 ? (

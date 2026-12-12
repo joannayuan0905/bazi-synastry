@@ -27,6 +27,8 @@ export interface BlindResult {
   /** 粗分四級的五行能量（1 偏弱 … 4 偏旺），不給精確比例 */
   energy: { self: Record<WuXing, EnergyLevel>; other: Record<WuXing, EnergyLevel> }
   tips: { sync: string; friction: string }
+  /** 同一柱同時有「合」與「沖」時的白話說明（只寫柱位，不寫干支）；沒有則為 null */
+  coexist: string | null
 }
 
 const ORDER: PillarKey[] = ['year', 'month', 'day', 'time']
@@ -76,6 +78,26 @@ function sentence(it: ScoreItem): string | null {
 }
 
 const joinEls = (els: WuXing[]) => els.join('與')
+
+const PILLAR_PRIORITY = ['日柱', '月柱', '年柱', '時柱'] as const
+
+/**
+ * 明細句子裡，同一柱同時出現「合」與「沖」→ 補一句白話說明為何並存（純函式，只讀句子、不碰干支）。
+ * 常見情形：兩人日柱「天干相合、地支相沖」，畫面上會同時看到「日柱有合」和「日柱有沖」。
+ */
+export function coexistNote(details: string[]): string | null {
+  const parsed = details.flatMap((d) => {
+    const m = /^你們(.柱)與(.柱)有(.)(?:（兼([^）]+)）)?$/.exec(d)
+    return m ? [{ pillars: [m[1], m[2]], verbs: [m[3], ...(m[4]?.split('、') ?? [])] }] : []
+  })
+  const hit = PILLAR_PRIORITY.find((p) => {
+    const mine = parsed.filter((x) => x.pillars.includes(p))
+    return mine.some((x) => x.verbs.includes('合')) && mine.some((x) => x.verbs.includes('沖'))
+  })
+  return hit
+    ? `你們的${hit}同時有「合」也有「沖」，並不矛盾：每一柱分成上下兩半（天干、地支），兩半各自作用。上半偏想法與態度，下半偏生活與步調，所以可能聊得來、生活節奏卻容易撞。`
+    : null
+}
 
 export function blindResult(self: Chart, other: Chart): BlindResult {
   const r = analyzePair({ id: 'self', name: '你', chart: self }, { id: 'other', name: '對方', chart: other })
@@ -136,6 +158,7 @@ export function blindResult(self: Chart, other: Chart): BlindResult {
     resonance,
     energy: { self: levels(self), other: levels(other) },
     tips: { sync, friction },
+    coexist: coexistNote(details),
   }
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Download, GripVertical, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, Upload, UserRound, Users, X } from 'lucide-react'
+import { Bookmark, Download, GripVertical, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, TriangleAlert, Upload, UserRound, Users, X } from 'lucide-react'
 import {
   DndContext,
   KeyboardSensor,
@@ -37,8 +37,11 @@ import {
   loadPeople,
   mergeImport,
   mergePeople,
+  onboardingHint,
   parseImport,
+  personViewKey,
   savePeople,
+  selectionAfterSave,
   setSelf,
   toBirthInput,
   upsertPerson,
@@ -56,6 +59,42 @@ import { reorderOnDrop, withinListBounds } from '@/lib/dragBounds'
 import { cn } from '@/lib/utils'
 
 const SELECTED_KEY = 'bazi-synastry:selected'
+const ONBOARD_KEY = 'bazi-synastry:onboard-dismissed'
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 頁首按鈕：手機上圖示下方加短標籤（長輩也看得懂），sm 以上圖示＋完整文字並排。
+ * 手機點擊區至少 44×44px。
+ */
+function HeaderAction({
+  icon,
+  short,
+  full,
+  className,
+  ...props
+}: React.ComponentProps<typeof Button> & { icon: React.ReactNode; short: string; full?: string }) {
+  return (
+    <Button
+      variant="ghost"
+      className={cn(
+        'h-11 min-w-11 flex-col gap-0.5 px-1.5 text-xs leading-none font-normal sm:h-8 sm:min-w-0 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm sm:font-medium',
+        className,
+      )}
+      {...props}
+    >
+      {icon}
+      <span className={cn(full && 'sm:hidden')}>{short}</span>
+      {full && <span className="hidden sm:inline">{full}</span>}
+    </Button>
+  )
+}
 
 /** 暫時檢視：開啟分享連結或已存報告時，用快照中的人物渲染，不寫入人物清單 */
 interface TempView {
@@ -154,7 +193,7 @@ function SortablePersonRow({ id, name, draggable, className, children }: { id: s
           {...listeners}
           aria-label={`拖曳排序 ${name}`}
           title="按住拖曳排序"
-          className="-mr-1.5 -ml-1.5 flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-faint hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing"
+          className="-mr-1.5 -ml-1.5 flex h-10 w-7 shrink-0 lg:h-7 lg:w-5 cursor-grab touch-none items-center justify-center rounded-sm text-faint hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing"
         >
           <GripVertical className="size-3.5" />
         </button>
@@ -172,6 +211,8 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const [editing, setEditing] = useState<Person | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState<Person | null>(null)
+  const [confirmSamples, setConfirmSamples] = useState(false)
+  const [onboardDismissed, setOnboardDismissed] = useState(() => readFlag(ONBOARD_KEY))
   const [sheetOpen, setSheetOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [tagFilter, setTagFilter] = useState<Tag[]>([])
@@ -295,7 +336,18 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
     if (!viewPeople.length) return
     const url = buildShareUrl({ mode, year, people: viewPeople }, location.href)
     await copyText(url)
-    toast.success('已複製分享連結', { description: '連結內含出生資料，對方開啟即可看到同樣的畫面；不經過任何伺服器。' })
+    toast.success('已複製分享連結', {
+      duration: 8000,
+      description: (
+        <span className="block space-y-1">
+          <span data-testid="share-birth-warning" className="flex items-start gap-1.5 border-l-2 border-destructive/70 pl-2 font-medium text-foreground">
+            <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+            連結內含出生資料（日期、時間、出生地），只傳給你信任的人。
+          </span>
+          <span className="block">對方開啟即可看到同樣的畫面；不經過任何伺服器。</span>
+        </span>
+      ),
+    })
   }
 
   const closeTemp = () => {
@@ -360,10 +412,33 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   }
 
   const save = (p: Person) => {
+    const isNew = !editing
     setPeople((list) => upsertPerson(list, p))
-    if (!editing) setSelected((s) => [...s, p.id])
+    // 第一位真實人物：只看他的單人命盤，不自動跟範例配成合盤
+    setSelected((s) => selectionAfterSave(people, s, p, isNew))
+    // 在分享／報告的暫時檢視中編輯清單人物：回到自己的清單，畫面才會是剛存的資料
+    if (temp) closeTemp()
     setDialogOpen(false)
-    toast.success(editing ? '已更新' : '已新增')
+    // 手機：存檔後收起人物清單，直接看到命盤
+    setSheetOpen(false)
+    toast.success(isNew ? '已新增' : '已更新')
+  }
+
+  const clearSamples = () => {
+    const ids = people.filter((p) => p.sample).map((p) => p.id)
+    setPeople((l) => l.filter((p) => !p.sample))
+    setSelected((s) => s.filter((id) => !ids.includes(id)))
+    setConfirmSamples(false)
+    toast('已刪除範例人物')
+  }
+
+  const dismissOnboard = () => {
+    setOnboardDismissed(true)
+    try {
+      localStorage.setItem(ONBOARD_KEY, '1')
+    } catch {
+      /* ignore */
+    }
   }
 
   const remove = (id: string) => {
@@ -442,7 +517,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
             {tagOptions.map((t) => {
               const on = tagFilter.includes(t)
               return (
-                <TagChip key={t} active={on} className="h-5 px-1.5 text-[11px]" onClick={() => setTagFilter((f) => (on ? f.filter((x) => x !== t) : [...f, t]))}>
+                <TagChip key={t} active={on} className="h-6 px-1.5 text-xs" onClick={() => setTagFilter((f) => (on ? f.filter((x) => x !== t) : [...f, t]))}>
                   {t}
                 </TagChip>
               )
@@ -451,7 +526,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
         </div>
       )}
 
-      {filtering && visible.length > 0 && <p className="px-1 pb-1.5 text-[11px] text-muted-foreground">清除篩選後可拖曳排序</p>}
+      {filtering && visible.length > 0 && <p className="px-1 pb-1.5 text-xs text-muted-foreground">清除篩選後可拖曳排序</p>}
       <DndContext
         sensors={sensors}
         collisionDetection={collision}
@@ -479,17 +554,17 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
                 <div className="flex items-baseline gap-1.5 overflow-hidden">
                   <span className="max-w-full shrink-0 truncate text-[13px] font-medium" title={p.name}>{p.name}</span>
                   {p.isSelf && <SelfBadge />}
-                  {p.tags.length > 0 && <span className="min-w-0 truncate text-[11px] text-muted-foreground">{p.tags.join('・')}</span>}
+                  {p.tags.length > 0 && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.tags.join('・')}</span>}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {c instanceof Error || !c ? '資料錯誤' : `${c.dayMaster}${c.dayMasterWuXing}日主・${p.date}${p.timeUnknown ? '・時辰不明' : ''}`}
                 </div>
               </label>
-              <div className="flex shrink-0 opacity-60 group-hover:opacity-100">
+              <div className="flex shrink-0 opacity-70 group-hover:opacity-100 max-lg:opacity-100">
                 <Button
                   size="icon"
                   variant="ghost"
-                  className={cn('size-7', p.isSelf && 'text-foreground')}
+                  className={cn('size-10 lg:size-7', p.isSelf && 'text-foreground')}
                   data-testid="set-self"
                   data-person-id={p.id}
                   aria-pressed={!!p.isSelf}
@@ -502,7 +577,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="size-7"
+                  className="size-10 lg:size-7"
                   aria-label={`編輯 ${p.name}`}
                   onClick={() => {
                     setEditing(p)
@@ -511,7 +586,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
                 >
                   <Pencil className="size-3.5" />
                 </Button>
-                <Button size="icon" variant="ghost" className="size-7" aria-label={`刪除 ${p.name}`} onClick={() => setDeleting(p)}>
+                <Button size="icon" variant="ghost" className="size-10 lg:size-7" aria-label={`刪除 ${p.name}`} onClick={() => setDeleting(p)}>
                   <Trash2 className="size-3.5" />
                 </Button>
               </div>
@@ -536,13 +611,9 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
           <Button
             variant="ghost"
             size="sm"
-            className="w-full justify-start text-muted-foreground"
-            onClick={() => {
-              const ids = people.filter((p) => p.sample).map((p) => p.id)
-              setPeople((l) => l.filter((p) => !p.sample))
-              setSelected((s) => s.filter((id) => !ids.includes(id)))
-              toast('已刪除範例人物')
-            }}
+            data-testid="clear-samples"
+            className="h-10 w-full justify-start text-muted-foreground lg:h-8"
+            onClick={() => setConfirmSamples(true)}
           >
             <Trash2 className="size-3.5" />
             一鍵刪除範例人物
@@ -569,8 +640,8 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
             e.target.value = ''
           }}
         />
-        <p className="px-1 text-[11px] text-muted-foreground">
-          資料存在本機 {storage === 'indexeddb' ? 'IndexedDB' : storage === 'localstorage' ? 'localStorage' : '記憶體（無法保存）'}，不需登入。
+        <p className="px-1 text-xs text-muted-foreground">
+          {storage === 'memory' ? '這個瀏覽器無法保存資料，關掉頁面後會清空；記得匯出備份。' : '資料只存在這台裝置的瀏覽器裡，不需登入、不會上傳。'}
         </p>
       </div>
     </div>
@@ -593,7 +664,38 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
     )
   else if (refs.length === 1) {
     const own = temp ? undefined : people.find((p) => p.id === refs[0].id)
-    main = <SingleView person={refs[0]} self={own && { isSelf: !!own.isSelf, onToggle: () => toggleSelf(own) }} />
+    const src = own ?? temp?.people.find((p) => p.id === refs[0].id)
+    const hint = own ? onboardingHint(people, own.id, onboardDismissed) : null
+    main = (
+      <>
+        {hint && own && (
+          <div data-testid="onboarding-hint" role="status" className="mb-6 rounded-[10px] border bg-card px-4 py-3 text-sm">
+            <p className="font-medium">「{own.name}」的命盤已建立，現在只顯示這一位。</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {hint.setSelf && '如果這是你自己，設為本人後「我的盲測 QR」會用這張命盤。'}
+              {hint.setSelf && hint.clearSamples && ' '}
+              {hint.clearSamples && '清單裡的範例人物用不到了，可以一鍵清掉。'}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {hint.setSelf && (
+                <Button size="sm" variant="outline" className="h-9 gap-1" onClick={() => toggleSelf(own)}>
+                  <UserRound className="size-3.5" />
+                  這是我，設為本人
+                </Button>
+              )}
+              {hint.clearSamples && (
+                <Button size="sm" variant="outline" className="h-9 gap-1" onClick={() => setConfirmSamples(true)}>
+                  <Trash2 className="size-3.5" />
+                  清掉範例人物
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" className="h-9" onClick={dismissOnboard}>知道了</Button>
+            </div>
+          </div>
+        )}
+        <SingleView key={src ? personViewKey(src) : refs[0].id} person={refs[0]} self={own && { isSelf: !!own.isSelf, onToggle: () => toggleSelf(own) }} />
+      </>
+    )
   }
   else if (pair)
     main = (
@@ -619,7 +721,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
         </p>
         {temp.recomputed && (
           <p className="mt-1 text-xs text-foreground">
-            已用新版引擎重算（分數 {temp.recomputed.from} → {temp.recomputed.to}）
+            已用最新算法重新計算（分數 {temp.recomputed.from} → {temp.recomputed.to}）
           </p>
         )}
       </div>
@@ -637,49 +739,36 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b bg-card">
         <div className="flex min-h-12 flex-wrap items-center gap-x-3 px-3 sm:px-6">
-          <Button variant="ghost" size="icon" className="lg:hidden" aria-label="人物清單" onClick={() => setSheetOpen(true)}>
-            <Menu className="size-5" />
-          </Button>
+          <HeaderAction className="lg:hidden" icon={<Menu className="size-5 sm:size-4" />} short="人物" full="人物清單" aria-label="人物清單" onClick={() => setSheetOpen(true)} />
           <h1 className="shrink-0 py-2 text-base font-semibold tracking-[0.06em]">
             八字<span className="mx-0.5 text-faint">・</span>合盤
           </h1>
           <span className="hidden text-xs text-muted-foreground lg:inline">排盤與干支互動參考</span>
-          <div data-testid="header-actions" className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
+          <div data-testid="header-actions" className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-0.5 sm:gap-1.5">
             <span className="mr-1 hidden rounded-md border bg-card px-2 py-0.5 text-xs md:inline">
               {refs.length === 0 ? '未選取' : mode === 'single' ? '個人' : mode === 'pair' ? '雙人' : mode === 'liunian' ? '雙人・流年' : `群組 ${refs.length} 人`}
             </span>
-            <Button variant="ghost" size="sm" className="gap-1.5 px-2" onClick={share} disabled={!refs.length} aria-label="複製分享連結">
-              <Link2 className="size-4" />
-              <span className="hidden sm:inline">複製分享連結</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 px-2"
+            <HeaderAction icon={<Link2 className="size-4" />} short="分享" full="複製分享連結" onClick={share} disabled={!refs.length} aria-label="複製分享連結（內含出生資料）" title="複製分享連結：連結內含出生資料" />
+            <HeaderAction
               data-testid="blind-qr-button"
+              icon={<QrCode className="size-4" />}
+              short="盲測"
+              full="我的盲測 QR"
               onClick={() => setQrOpen(true)}
               disabled={!loaded}
               aria-label="我的盲測 QR"
               title={selfPerson ? `以本人「${selfPerson.name}」產生盲測 QR` : '請先指定你自己的命盤'}
-            >
-              <QrCode className="size-4" />
-              <span className="hidden sm:inline">我的盲測 QR</span>
-            </Button>
-            <Button variant="ghost" size="sm" className="gap-1.5 px-2" onClick={() => setReportsOpen(true)} aria-label="已存報告">
-              <Bookmark className="size-4" />
-              <span className="hidden sm:inline">已存報告</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
+            />
+            <HeaderAction icon={<Bookmark className="size-4" />} short="報告" full="已存報告" onClick={() => setReportsOpen(true)} aria-label="已存報告" />
+            <HeaderAction
               data-testid="theme-toggle"
+              icon={theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              short={theme === 'dark' ? '淺色' : '深色'}
+              className="sm:size-8 sm:px-0 [&>span:last-child]:sm:hidden"
               aria-label={theme === 'dark' ? '切換為淺色' : '切換為深色'}
               title={theme === 'dark' ? '切換為淺色' : '切換為深色'}
               onClick={onToggleTheme}
-            >
-              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-            </Button>
+            />
           </div>
         </div>
       </header>
@@ -725,6 +814,21 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
             >
               刪除
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmSamples} onOpenChange={setConfirmSamples}>
+        <DialogContent className="sm:max-w-sm" data-testid="confirm-clear-samples">
+          <DialogHeader>
+            <DialogTitle>刪除所有範例人物？</DialogTitle>
+            <DialogDescription>
+              會從清單移除 {people.filter((p) => p.sample).length} 位「範例・」開頭的人物，你自己新增的人物不受影響。刪除後無法復原。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmSamples(false)}>取消</Button>
+            <Button variant="destructive" onClick={clearSamples}>刪除範例人物</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

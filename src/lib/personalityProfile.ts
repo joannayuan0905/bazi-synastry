@@ -10,7 +10,6 @@
  */
 import { GAN, GAN_WUXING, PILLAR_LABEL, type Chart, type Pillar, type PillarKey } from './bazi'
 import { TEN_GODS, type TenGodName } from './explanations'
-import { FAVOR_GUIDE } from './favorGuide'
 import {
   DAY_MASTER_NATURE,
   NATAL_RELATION_TEXT,
@@ -21,6 +20,8 @@ import {
   STRENGTH_TONE,
   TEN_GOD_PERSONA,
   USE_GOD_DIRECTION,
+  USE_GOD_GROWTH,
+  JI_GOD_TRAIT,
   type NatalPalaceCombo,
   type NatalTensionType,
   type StrengthToneKey,
@@ -240,7 +241,7 @@ function build(c: Chart, s: StrengthResult, rules: PersonalityRules): Personalit
   ]
   const nBasis: { term: string; plain: string }[] = [
     { term: `日主${dm}${wx}`, plain: `${isYang(dm) ? '陽' : '陰'}${wx}，${nature.image}之象` },
-    { term: `${s.verdict}${s.lean ?? ''}（${s.score} 分）`, plain: `生於${month.zhi}月，日主在月令為「${s.monthStatus}」；分數由得令、得地、得勢加總` },
+    { term: c.hasTime ? `${s.verdict}${s.lean ?? ''}（${s.score} 分）` : `${s.verdict}${s.lean ?? ''}（時辰不明，不顯示分數）`, plain: `生於${month.zhi}月，日主在月令為「${s.monthStatus}」；分數由得令、得地、得勢加總` },
     dominant
       ? { term: `主導十神：${dominant.tenGod}（${dominant.group}類約 ${pct(dominant.share)}）`, plain: TEN_GOD_PERSONA[dominant.tenGod as TenGodName].plain }
       : { term: '十神分佈平均', plain: `沒有任何一類十神佔比達 ${pct(rules.dominantShare)}` },
@@ -254,7 +255,7 @@ function build(c: Chart, s: StrengthResult, rules: PersonalityRules): Personalit
   const bPoints = [
     extra ? `${extra.talent}適合的舞台：${fields.join('、')}。` : `${pattern.name}：${persona.talent}適合的舞台：${fields.join('、')}。`,
     `用神為${s.yong}（${s.groupOf[s.yong]}）：${USE_GOD_DIRECTION[s.groupOf[s.yong]]}`,
-    `日常小步驟：${FAVOR_GUIDE[s.yong]['工作節奏'].favorable}`,
+    USE_GOD_GROWTH[s.yong],
   ]
   const bBasis = [
     { term: pattern.label, plain: extra ? extra.plain : pattern.source === '透干' ? `月支${month.zhi}中${pattern.stem}透出天干，格局清楚` : `月支${month.zhi}本氣${pattern.stem}當令，藏干未透出天干` },
@@ -274,7 +275,7 @@ function build(c: Chart, s: StrengthResult, rules: PersonalityRules): Personalit
     })
   }
   const jiPoint = {
-    point: `忌神為${s.ji}（${s.groupOf[s.ji]}）：${FAVOR_GUIDE[s.ji]['工作節奏'].unfavorable}`,
+    point: `忌神為${s.ji}（${s.groupOf[s.ji]}）：${JI_GOD_TRAIT[s.ji]}`,
     basis: { term: `忌神：${s.ji}（${s.groupOf[s.ji]}）`, plain: '命盤裡已經太多、再加會失衡的五行，相關的環境與習慣要節制' },
   }
   cand.push(jiPoint)

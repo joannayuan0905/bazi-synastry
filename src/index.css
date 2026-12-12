@@ -12,6 +12,7 @@
     --color-wx-fire: var(--wx-fire);
     --color-wx-earth: var(--wx-earth);
     --color-wx-metal: var(--wx-metal);
+    --color-wx-metal-fill: var(--wx-metal-fill);
     --color-wx-water: var(--wx-water);
     --color-faint: var(--faint);
     --color-divider: var(--divider);
@@ -68,8 +69,9 @@
     /* 五行墨色：只用在字形、6px 圓點、6px 細條與小圖表區段 */
     --wx-wood: #1F7A53;
     --wx-fire: #C24136;
-    --wx-earth: #7A4B2A;   /* 焦糖褐 */
-    --wx-metal: #8A6300;   /* 暖黃深琥珀（對 #F1F3F6 仍 ≥ 4.5:1） */
+    --wx-earth: #8B4A2F;   /* 陶土褐（偏紅，和金拉開色相） */
+    --wx-metal: #866800;   /* 金字：加深但仍偏黃的暖金（對 #F1F3F6 仍 ≥ 4.5:1） */
+    --wx-metal-fill: #E8B10A; /* 金填色：亮金黃，長條／雷達點／圓點／色線 */
     --wx-water: #1D5FA8;
 
     --faint: #9CA3AF;
@@ -119,8 +121,9 @@
     color-scheme: dark;
     --wx-wood: #5CB88A;
     --wx-fire: #E07368;
-    --wx-earth: #C08457;   /* 焦糖褐 */
-    --wx-metal: #E2B93B;   /* 暖黃琥珀 */
+    --wx-earth: #C47A50;   /* 陶土褐 */
+    --wx-metal: #F2C230;   /* 亮金黃（文字） */
+    --wx-metal-fill: #F5C518; /* 亮金黃（填色） */
     --wx-water: #6CA4DC;
 
     --faint: #5F6570;

@@ -42,8 +42,7 @@ export function SingleView({ person, self }: { person: PersonRef; self?: { isSel
       </div>
       <Warnings chart={chart} />
 
-      <PersonalityCard chart={chart} />
-
+      {/* v1.2.1 第一屏：四柱＋五行分布 → 本命性格 → 喜用神／忌神 → 大運流年 */}
       {/* 以容器寬度（而非視窗）決定並排：字體放大 200% 時 rem 跟著放大，會自動改成上下堆疊 */}
       <div className="@container">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -67,9 +66,11 @@ export function SingleView({ person, self }: { person: PersonRef; self?: { isSel
         </div>
       </div>
 
+      <PersonalityCard chart={chart} />
+
       <StrengthCard chart={chart} />
 
-      <YunPanel key={`${person.id}|${yun.startSolar}|${yun.daYun[0]?.ganZhi}`} chart={chart} />
+      <YunPanel key={`${person.id}|${chart.hasTime ? 't' : 'n'}|${yun.startSolar}|${yun.daYun[0]?.ganZhi}`} chart={chart} />
     </div>
   )
 }

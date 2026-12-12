@@ -74,7 +74,7 @@ export function BlindPage({ link, theme, onToggleTheme, onExit }: Props) {
           <div className="pt-16 text-center">
             <p className="text-lg font-semibold">這個盲測連結打不開</p>
             <p className="mt-2 text-sm text-muted-foreground">{link.error}</p>
-            <Button variant="outline" className="mt-6" onClick={onExit}>回 Dashboard</Button>
+            <Button variant="outline" className="mt-6" onClick={onExit}>回到我的命盤</Button>
           </div>
         ) : result ? (
           <ResultView r={result} name={name} onRestart={restart} onExit={onExit} />
@@ -260,9 +260,12 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
           <section id="blind-details" className="mt-3.5 rounded-[10px] border bg-card px-4 py-3.5">
             <h2 className="text-sm font-semibold">詳細解析</h2>
             {r.details.length ? (
-              <ul className="mt-2 divide-y divide-divider text-[13px] leading-[1.6]">
-                {r.details.map((d) => <li key={d} className="py-1.5">{d}</li>)}
-              </ul>
+              <>
+                <ul className="mt-2 divide-y divide-divider text-[13px] leading-[1.6]">
+                  {r.details.map((d) => <li key={d} className="py-1.5">{d}</li>)}
+                </ul>
+                {r.coexist && <p data-testid="blind-coexist" className="mt-2 border-t border-divider pt-2 text-[13px] leading-[1.6] text-muted-foreground">{r.coexist}</p>}
+              </>
             ) : (
               <p className="mt-2 text-[13px] text-muted-foreground">你們的四柱之間沒有明顯的合、沖、刑、害。</p>
             )}
@@ -301,7 +304,7 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
       <div className="mt-3 flex justify-center gap-4 text-[13px] text-muted-foreground">
         <button type="button" className="underline-offset-2 hover:underline" onClick={onRestart}>再測一次</button>
         <span aria-hidden>・</span>
-        <button type="button" className="underline-offset-2 hover:underline" onClick={onExit}>回 Dashboard</button>
+        <button type="button" className="underline-offset-2 hover:underline" onClick={onExit}>回到我的命盤</button>
       </div>
     </div>
   )

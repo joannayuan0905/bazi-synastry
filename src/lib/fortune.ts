@@ -192,8 +192,8 @@ const HEALTH: Record<FortuneKind, Record<FortuneTone, string>> = {
 }
 
 const HEALTH_EXTRA = {
-  change: '作息和行程容易被臨時打亂，出門和排會議都多留一點緩衝。',
-  friction: '小摩擦容易讓人心累，覺得煩的時候先離開座位走一走。',
+  change: '這段期間計畫容易臨時變動，身體跟著緊繃；搬動重物、長途通勤前先暖身，睡前拉拉筋。',
+  friction: '小摩擦容易累積成心累，胃口和睡眠先受影響；煩的時候先離開座位走一走。',
 }
 
 /** 日支被引動時，伴侶互動的白話感受 */

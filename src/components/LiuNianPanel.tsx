@@ -167,7 +167,7 @@ function RhythmStrip({ months }: { months: PairMonth[] }) {
                 />
               </div>
               <GanZhi gz={m.zhi} className="mt-1 block text-sm leading-tight" />
-              <div className={cn('text-[10px] leading-tight', TONE_TEXT[m.tone])}>{m.tone === 'steady' ? '・' : TONE_LABEL[m.tone]}</div>
+              <div className={cn('text-xs leading-tight', TONE_TEXT[m.tone])}>{m.tone === 'steady' ? '・' : TONE_LABEL[m.tone]}</div>
             </li>
           )
         })}
@@ -244,7 +244,7 @@ export function LiuNianPanel({ r, year, onYearChange }: { r: PairResult; year: n
       </Panel>
 
       <Panel>
-        <SectionTitle aside="以節氣為月界（立春起寅月），交節時刻為北京時間">流月</SectionTitle>
+        <SectionTitle aside="每個月從節氣那天開始算（例如立春起寅月）">流月</SectionTitle>
         <RhythmStrip months={y.months} />
         <div className="mt-6">
           <MonthList months={y.months} />

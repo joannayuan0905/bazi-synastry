@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { elementTrait } from '@/lib/elementTraitCopy'
+import { elementTrait, type ElementLevel } from '@/lib/elementTraitCopy'
 import { radarAriaLabel, radarPoint, radarPolygon, radarRing, type ResonanceBarRow, type ResonanceSeries } from '@/lib/resonance'
 import { STRONG_SHARE, WEAK_SHARE, WU_XING, type WuXing } from '@/lib/rules'
 
@@ -14,12 +14,23 @@ export const WX_COLOR: Record<WuXing, string> = {
   水: 'var(--wx-water)',
 }
 
+/** 五行填色（長條、雷達點、圓點、色線）：金用亮金黃 --wx-metal-fill，其餘與字色相同 */
+export const WX_FILL: Record<WuXing, string> = { ...WX_COLOR, 金: 'var(--wx-metal-fill)' }
+
+/** 五行區的狀態標籤（偏旺／偏弱／均衡、共鳴狀態）：一律中性灰階，只用字重區分；彩色留給木火土金水本身 */
+export const STATUS_TAG_CLASS = 'inline-block rounded-sm border border-border bg-muted px-1.5 text-xs leading-5'
+const LEVEL_WEIGHT: Record<ElementLevel, string> = {
+  high: 'font-semibold text-foreground',
+  low: 'font-medium text-foreground',
+  balanced: 'font-normal text-muted-foreground',
+}
+
 const pct = (n: number) => `${Math.round(n * 100)}%`
 
 export function WxChip({ el, className }: { el: WuXing; className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1', className)}>
-      <span className="inline-block size-1.5 shrink-0 rounded-full" style={{ background: WX_COLOR[el] }} />
+      <span className="inline-block size-1.5 shrink-0 rounded-full" style={{ background: WX_FILL[el] }} />
       {el}
     </span>
   )
@@ -55,17 +66,17 @@ function ElementBarRow({ el, share, score, max }: { el: WuXing; share: number; s
       >
         <span className="text-sm font-semibold" style={{ color: WX_COLOR[el] }}>{el}</span>
         <div className="relative h-1.5 rounded-full bg-track">
-          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(s / max) * 100}%`, background: WX_COLOR[el] }} />
+          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(s / max) * 100}%`, background: WX_FILL[el] }} />
           <div className="absolute inset-y-[-3px] border-l border-dashed border-foreground/25" style={{ left: `${(WEAK_SHARE / max) * 100}%` }} />
         </div>
         <span className="flex items-center justify-end gap-1.5 tabular text-sm font-semibold text-foreground">
           {pct(s)}
-          <span data-testid="element-level" data-level={t.level} className="text-xs font-medium" style={{ color: WX_COLOR[el] }}>{t.label}</span>
+          <span data-testid="element-level" data-level={t.level} className={cn(STATUS_TAG_CLASS, LEVEL_WEIGHT[t.level])}>{t.label}</span>
           <ChevronDown aria-hidden className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
         </span>
       </button>
       {open && (
-        <p id={panelId} data-testid="element-trait" className="mt-1 mb-2 ml-[2.25rem] border-l-2 pl-3 text-sm leading-relaxed text-foreground" style={{ borderColor: WX_COLOR[el] }}>
+        <p id={panelId} data-testid="element-trait" className="mt-1 mb-2 ml-[2.25rem] border-l-2 pl-3 text-sm leading-relaxed text-foreground" style={{ borderColor: WX_FILL[el] }}>
           {t.text}
           {t.note && <span className="block text-xs text-muted-foreground">{t.note}</span>}
         </p>
@@ -155,8 +166,8 @@ export function ResonanceLegend({ series, className }: { series: [ResonanceSerie
 
 const EMPHASIS_CLASS: Record<ResonanceBarRow['emphasis'], string> = {
   strong: 'font-semibold text-foreground',
-  warn: 'font-medium text-destructive',
-  normal: 'text-muted-foreground',
+  warn: 'font-medium text-foreground',
+  normal: 'font-normal text-muted-foreground',
 }
 
 function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'side' | 'responsive' }) {
@@ -168,12 +179,12 @@ function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'sid
             <div className="flex items-baseline justify-between text-xs">
               <span>
                 <span className="glyph mr-1.5 text-sm" style={{ color: WX_COLOR[x.element] }}>{x.element}</span>
-                <span className="font-medium">{x.status}</span>
+                <span className={cn(STATUS_TAG_CLASS, 'font-medium text-foreground')}>{x.status}</span>
               </span>
               <span className="text-[11px] text-muted-foreground tabular">{x.valueText}</span>
             </div>
             <div className="mt-[5px] h-1.5 overflow-hidden rounded-[3px] bg-track">
-              <div className="h-full rounded-[3px]" style={{ width: `${Math.round((x.bars[0] ?? 0) * 100)}%`, background: WX_COLOR[x.element] }} />
+              <div className="h-full rounded-[3px]" style={{ width: `${Math.round((x.bars[0] ?? 0) * 100)}%`, background: WX_FILL[x.element] }} />
             </div>
           </li>
         ))}
@@ -186,7 +197,7 @@ function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'sid
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
             <span className="min-w-0">
               <span className="glyph mr-1.5 text-sm" style={{ color: WX_COLOR[x.element] }}>{x.element}</span>
-              <span className={EMPHASIS_CLASS[x.emphasis]} data-emphasis={x.emphasis}>{x.status}</span>
+              <span className={cn(STATUS_TAG_CLASS, EMPHASIS_CLASS[x.emphasis])} data-emphasis={x.emphasis}>{x.status}</span>
             </span>
             <span className="text-[11px] text-muted-foreground tabular max-sm:hidden" title={x.valueText}>{x.valueText}</span>
           </div>
@@ -198,8 +209,8 @@ function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'sid
                   data-bar={i === 0 ? 'a' : 'b'}
                   style={
                     i === 0
-                      ? { width: `${Math.round(v * 100)}%`, background: WX_COLOR[x.element] }
-                      : { width: `${Math.round(v * 100)}%`, border: `1.5px dashed ${WX_COLOR[x.element]}`, background: 'transparent' }
+                      ? { width: `${Math.round(v * 100)}%`, background: WX_FILL[x.element] }
+                      : { width: `${Math.round(v * 100)}%`, border: `1.5px dashed ${WX_FILL[x.element]}`, background: 'transparent' }
                   }
                 />
               </div>
@@ -288,7 +299,7 @@ export function ElementRadar({
       {WU_XING.map((k, i) => {
         const [x, y] = pt(i, shares[k])
         return (
-          <circle key={k} cx={x} cy={y} r={4.5} fill={WX_COLOR[k]} stroke="var(--card)" strokeWidth={2}>
+          <circle key={k} cx={x} cy={y} r={4.5} fill={WX_FILL[k]} stroke="var(--card)" strokeWidth={2}>
             <title>{`${k}：${pct(shares[k])}`}</title>
           </circle>
         )

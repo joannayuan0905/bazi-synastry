@@ -71,7 +71,7 @@ export function yearBlock(r: PairResult, year: number): string {
   }
   lines.push('', `### ${year} 年相處節奏提醒（規則摘要）`)
   for (const l of yearRhythm(y)) lines.push(`- ${l}`)
-  lines.push('', '### 流月（節氣月，北京時間交節）')
+  lines.push('', '### 流月（以節氣分月）')
   for (const m of y.months) {
     const mark = m.tone === 'steady' ? '' : `【${TONE_LABEL[m.tone]}】`
     lines.push(`- ${liuYueTitle(m)}・${m.jie}起 ${mark}${m.tone === 'steady' ? '' : monthAdvice(m)}`.trimEnd())

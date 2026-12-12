@@ -1,9 +1,9 @@
 import type { Chart } from '@/lib/bazi'
 import { STRENGTH_DISCLAIMER, STRENGTH_THRESHOLDS as T } from '@/lib/rules'
-import { favorSummary } from '@/lib/favorGuide'
+import { favorSummary, lifeGuide, strengthHeadline, type LifeGuide } from '@/lib/favorGuide'
 import { analyzeStrength, type StrengthResult } from '@/lib/strength'
 import type { FavorMatch, PersonRef } from '@/lib/synastry'
-import { WX_COLOR, WxChip } from './charts'
+import { WX_COLOR, WX_FILL, WxChip } from './charts'
 import { Fold, Panel, SectionTitle } from './shared'
 
 const MINOR_HINT: Record<string, string> = {
@@ -31,7 +31,7 @@ function ScoreScale({ score }: { score: number }) {
         <div className="absolute inset-y-0 bg-foreground/10" style={{ left: `${T.weak}%`, width: `${T.strong - T.weak}%` }} />
         <div className="absolute -top-1 h-3.5 w-0.5 bg-ink" style={{ left: `calc(${score}% - 1px)` }} />
       </div>
-      <div className="relative mt-1 h-4 text-[11px] tabular text-muted-foreground">
+      <div className="relative mt-1 h-4 text-xs tabular text-muted-foreground">
         <span className="absolute left-0">身弱</span>
         <span className="absolute -translate-x-1/2" style={{ left: `${(T.weak + T.strong) / 2}%` }}>中和</span>
         <span className="absolute right-0">身強</span>
@@ -43,6 +43,7 @@ function ScoreScale({ score }: { score: number }) {
 export function StrengthCard({ chart }: { chart: Chart }) {
   const s = analyzeStrength(chart)
   const guide = favorSummary(s, chart.hasTime)
+  const head = strengthHeadline(s, chart.hasTime)
   return (
     <Panel>
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
@@ -54,7 +55,11 @@ export function StrengthCard({ chart }: { chart: Chart }) {
           <div>
             <p className="text-xl font-semibold">
               <Verdict s={s} />
-              <span className="ml-2 align-middle text-sm font-semibold tabular text-foreground">{s.score} 分</span>
+              {head.score !== null ? (
+                <span data-testid="strength-score" className="ml-2 align-middle text-sm font-semibold tabular text-foreground">{head.score} 分</span>
+              ) : (
+                <span data-testid="strength-no-score" className="ml-2 align-middle text-xs font-normal text-muted-foreground">{head.notice}</span>
+              )}
             </p>
             <dl data-testid="strength-roles" className="mt-4 space-y-3 text-sm">
               <div>
@@ -94,7 +99,7 @@ export function StrengthCard({ chart }: { chart: Chart }) {
             <ul data-testid="favor-actions" className="space-y-1.5 text-sm leading-relaxed">
               {guide.actions.map((t) => (
                 <li key={t.text} className="flex gap-2">
-                  <span aria-hidden className="mt-[0.55em] inline-block size-1.5 shrink-0 rounded-full" style={{ background: t.element ? WX_COLOR[t.element] : 'var(--muted-foreground)' }} />
+                  <span aria-hidden className="mt-[0.55em] inline-block size-1.5 shrink-0 rounded-full" style={{ background: t.element ? WX_FILL[t.element] : 'var(--muted-foreground)' }} />
                   <span className="min-w-0">{t.text}</span>
                 </li>
               ))}
@@ -102,9 +107,10 @@ export function StrengthCard({ chart }: { chart: Chart }) {
           </div>
         </div>
       </div>
+      <LifeGuideSection g={lifeGuide(s, chart.hasTime)} />
       <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
       <Fold testId="strength-details" summary="判斷依據與說明" className="mt-3">
-        <ScoreScale score={s.score} />
+        {head.score !== null && <ScoreScale score={head.score} />}
         <ol className="divide-y divide-divider text-sm leading-relaxed">
           {s.steps.map((st, i) => (
             <li key={st.title} className="grid grid-cols-[1.25rem_2.5rem_1fr] gap-x-1 py-1.5">
@@ -140,6 +146,42 @@ export function StrengthCard({ chart }: { chart: Chart }) {
   )
 }
 
+/** v1.2.1：喜用神／忌神的後天生活對應，4 個面向（桌機 2×2、手機 1 欄），以細線分隔、不做浮起小卡 */
+function LifeGuideSection({ g }: { g: LifeGuide }) {
+  return (
+    <section data-testid="favor-life" aria-labelledby="favor-life-title" className="mt-6 border-t pt-4">
+      <h4 id="favor-life-title" className="text-sm font-semibold">喜用神／忌神的後天生活對應</h4>
+      <p className="mt-1 text-xs text-muted-foreground">都是自己可以選、可以調整的事：多靠近喜用神，少碰忌神。</p>
+      {g.note && <p className="mt-1 text-xs text-muted-foreground">※ {g.note}</p>}
+      <div className="mt-3 grid gap-x-8 md:grid-cols-2">
+        {g.facets.map((f) => (
+          <section key={f.key} data-testid="favor-life-facet" data-facet={f.key} className="border-b border-divider py-3 last:border-b-0 md:[&:nth-last-child(2)]:border-b-0">
+            <h5 className="text-sm font-medium">{f.label}</h5>
+            <dl className="mt-1.5 space-y-1.5 text-sm leading-relaxed">
+              {f.boost.map((b) => (
+                <div key={b.element} className="grid grid-cols-[auto_1fr] gap-x-2">
+                  <dt className="whitespace-nowrap text-xs leading-6 text-muted-foreground">
+                    多靠近 <span className="font-semibold" style={{ color: WX_COLOR[b.element] }}>{b.element}</span>
+                    <span className="ml-0.5">{b.role}</span>
+                  </dt>
+                  <dd className="min-w-0">{b.text}</dd>
+                </div>
+              ))}
+              <div className="grid grid-cols-[auto_1fr] gap-x-2">
+                <dt className="whitespace-nowrap text-xs leading-6 text-muted-foreground">
+                  少碰 <span className="font-semibold" style={{ color: WX_COLOR[f.avoid.element] }}>{f.avoid.element}</span>
+                  <span className="ml-0.5">忌神</span>
+                </dt>
+                <dd className="min-w-0">{f.avoid.text}</dd>
+              </div>
+            </dl>
+          </section>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 /** 雙人喜用神對照表；favorMatches 中的五行會加註「對方補」 */
 export function StrengthCompare({ people, matches }: { people: PersonRef[]; matches: FavorMatch[] }) {
   const rows = people.map((p) => ({ p, s: analyzeStrength(p.chart) }))
@@ -164,7 +206,7 @@ export function StrengthCompare({ people, matches }: { people: PersonRef[]; matc
               <th scope="row" className="max-w-[7rem] truncate py-2.5 pr-3 text-left font-normal" title={p.name}>{p.name}</th>
               <td className="py-2.5 pr-3 whitespace-nowrap">
                 <Verdict s={s} />
-                <span className="ml-1 text-xs font-semibold tabular text-foreground">{s.score}</span>
+                {p.chart.hasTime ? <span className="ml-1 text-xs font-semibold tabular text-foreground">{s.score}</span> : <span className="ml-1 text-xs text-muted-foreground">時辰不明</span>}
               </td>
               {(['用神', '喜神', '忌神'] as const).map((role) => {
                 const el = role === '用神' ? s.yong : role === '喜神' ? s.xi : s.ji

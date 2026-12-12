@@ -45,15 +45,17 @@ function expectColored(seg: string, gz: string) {
 }
 
 describe('AC-09：本命性格與天生格局', () => {
-  it('個人命盤第一個 Panel，位置在四柱、喜用神、大運之前', () => {
+  it('v1.2.1 順序：第一屏是四柱＋五行分布，接著本命性格，再來喜用神／忌神，最後大運', () => {
     const h = renderToStaticMarkup(<SingleView person={refs[0]} self={{ isSelf: false, onToggle: noop }} />)
     const at = (s: string) => h.indexOf(s)
-    expect(at('data-testid="personality-profile"')).toBeGreaterThan(0)
-    expect(at('data-testid="personality-profile"')).toBeLessThan(at('>四柱<'))
-    expect(at('>四柱<')).toBeLessThan(at('>喜用神<'))
-    expect(at('>喜用神<')).toBeLessThan(at('>大運<'))
-    // 前面只有標題列與警示，沒有其他 Panel
-    expect(h.slice(0, at('data-testid="personality-profile"')).match(/rounded-\[10px\] border bg-card/g)?.length ?? 0).toBe(1)
+    expect(at('>四柱<')).toBeGreaterThan(0)
+    expect(at('>四柱<')).toBeLessThan(at('>五行分布<'))
+    expect(at('>五行分布<')).toBeLessThan(at('data-testid="personality-profile"'))
+    expect(at('data-testid="personality-profile"')).toBeLessThan(at('>喜用神<'))
+    expect(at('>喜用神<')).toBeLessThan(at('data-testid="favor-life"'))
+    expect(at('data-testid="favor-life"')).toBeLessThan(at('>大運<'))
+    // 四柱之前沒有其他 Panel（只有標題列與警示）
+    expect(h.slice(0, at('>四柱<')).match(/rounded-\[10px\] border bg-card/g)?.length ?? 0).toBe(1)
   })
   it('暫時檢視（沒有本人操作）一樣顯示', () => {
     const h = renderToStaticMarkup(<SingleView person={refs[2]} />)
@@ -286,15 +288,19 @@ describe('AC-10：大運／流年／流月干支五行配色', () => {
 
 describe('v1.2 微調：五行說明、喜用神單一摘要、大運流年四面向', () => {
   const chart = refs[0].chart
-  it('AC-01 五行分布：每列是 button、預設收合、標籤為偏旺／偏弱／均衡並套五行色；0% 不崩潰', () => {
+  it('AC-01 五行分布：每列是 button、預設收合、標籤為偏旺／偏弱／均衡且為中性灰階（v1.2.1 去彩色）；0% 不崩潰', () => {
     const h = renderToStaticMarkup(<ElementBars shares={chart.shares} scores={chart.elements} />)
     expect(h.match(/aria-expanded="false"/g)).toHaveLength(5)
     expect(h).not.toContain('data-testid="element-trait"')
-    const levels = [...h.matchAll(/data-testid="element-level" data-level="(\w+)" class="[^"]*" style="color:([^"]+)">([^<]+)</g)]
+    const levels = [...h.matchAll(/<span data-testid="element-level" data-level="(\w+)" class="([^"]*)"( style="[^"]*")?>([^<]+)</g)]
     expect(levels).toHaveLength(5)
     for (const m of levels) {
-      expect(['偏旺', '偏弱', '均衡']).toContain(m[3])
-      expect(m[2]).toMatch(/^var\(--wx-/)
+      expect(['偏旺', '偏弱', '均衡']).toContain(m[4])
+      expect(m[3]).toBeUndefined()
+      expect(m[2]).toContain('bg-muted')
+      expect(m[2]).toContain('border-border')
+      expect(m[2]).toMatch(/text-(foreground|muted-foreground)/)
+      expect(m[2]).not.toMatch(/destructive|wx-|red|green|amber|yellow/)
     }
     const zero = renderToStaticMarkup(
       <ElementBars shares={{ 木: 0, 火: 1, 土: 0, 金: 0, 水: 0 }} scores={{ 木: 0, 火: 10, 土: 0, 金: 0, 水: 0 }} />,
