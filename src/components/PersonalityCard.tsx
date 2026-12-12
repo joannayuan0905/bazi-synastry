@@ -39,7 +39,6 @@ export function PersonalityCard({ chart }: { chart: Chart }) {
           )}
         </p>
         <p data-testid="personality-hook" className="mt-2 text-lg leading-relaxed">
-          <span className="text-muted-foreground">白話：</span>
           {p.hook}
         </p>
         {p.notes.length > 0 && (
