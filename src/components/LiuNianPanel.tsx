@@ -9,7 +9,7 @@ import type { PairResult } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
 import { Panel, SectionTitle } from './shared'
 
-const TONE_TEXT: Record<Tone, string> = { harmony: 'text-indigo-ink', steady: 'text-muted-foreground', tension: 'text-cinnabar' }
+const TONE_TEXT: Record<Tone, string> = { harmony: 'text-foreground', steady: 'text-muted-foreground', tension: 'text-foreground font-medium' }
 
 export function YearPicker({ year, onChange }: { year: number; onChange: (y: number) => void }) {
   const [draft, setDraft] = useState(String(year))
@@ -32,7 +32,7 @@ export function YearPicker({ year, onChange }: { year: number; onChange: (y: num
             size="sm"
             variant="outline"
             aria-pressed={y === year}
-            className={cn('font-serif-tc shadow-none', y === year && 'border-ink bg-ink text-paper hover:bg-ink/90 hover:text-paper')}
+            className={cn('shadow-none', y === year && 'border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:border-primary dark:bg-primary dark:hover:bg-primary/90')}
             onClick={() => {
               setDraft(String(y))
               setError('')
@@ -74,7 +74,7 @@ export function YearPicker({ year, onChange }: { year: number; onChange: (y: num
         </Button>
       </form>
       {error && (
-        <p id="liunian-year-error" role="alert" className="w-full text-xs text-cinnabar">
+        <p id="liunian-year-error" role="alert" className="w-full text-xs text-foreground">
           {error}
         </p>
       )}
@@ -87,7 +87,7 @@ function PersonYear({ p, gan }: { p: PersonTransit; gan: string }) {
   const hits = [...p.hits].sort((x, y) => Number(!!y.focus) - Number(!!x.focus))
   return (
     <section className="min-w-0">
-      <h4 className="font-serif-tc text-base">{p.name}</h4>
+      <h4 className="text-base">{p.name}</h4>
       <p className="mt-1 text-sm leading-relaxed">{theme}</p>
       <p className="mt-1 text-sm text-muted-foreground">{favor}</p>
       <h5 className="mt-3 text-xs text-muted-foreground">流年干支 × 命局</h5>
@@ -95,9 +95,9 @@ function PersonYear({ p, gan }: { p: PersonTransit; gan: string }) {
         <ul className="mt-1 space-y-1.5 text-sm">
           {hits.map((h, i) => (
             <li key={i} className={cn(h.focus && 'font-medium')}>
-              <span className={cn(h.relation.tone === 'harmony' ? 'text-indigo-ink' : 'text-cinnabar')}>{h.relation.label}</span>
+              <span className={cn(h.relation.tone === 'harmony' ? 'text-foreground' : 'text-foreground')}>{h.relation.label}</span>
               <span className="text-muted-foreground">・{h.where}</span>
-              {h.focus && <span className="ml-1 text-xs text-cinnabar">{h.focus}</span>}
+              {h.focus && <span className="ml-1 text-xs text-foreground">{h.focus}</span>}
               {h.focus && (
                 <span className="block text-xs font-normal text-muted-foreground">
                   {TRANSIT_RELATION_TEXT[h.relation.type]}
@@ -123,11 +123,11 @@ function RhythmStrip({ months }: { months: PairMonth[] }) {
       <figcaption className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>流月節奏（兩人合計分數）</span>
         <span className="inline-flex items-center gap-1">
-          <span className="inline-block size-2.5 rounded-[2px] bg-indigo-ink" />
+          <span className="inline-block size-2.5 rounded-[2px] bg-muted-foreground/70" />
           向上：和諧
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="inline-block size-2.5 rounded-[2px] bg-cinnabar" />
+          <span className="inline-block size-2.5 rounded-[2px] bg-foreground" />
           向下：緊張
         </span>
       </figcaption>
@@ -142,13 +142,13 @@ function RhythmStrip({ months }: { months: PairMonth[] }) {
                 <div
                   className={cn(
                     'absolute left-1/2 w-[min(70%,1.25rem)] -translate-x-1/2 transition-opacity group-hover:opacity-80',
-                    m.tone === 'harmony' ? 'bg-indigo-ink' : m.tone === 'tension' ? 'bg-cinnabar' : 'bg-foreground/25',
+                    m.tone === 'harmony' ? 'bg-muted-foreground/70' : m.tone === 'tension' ? 'bg-foreground' : 'bg-faint/40',
                     up ? 'rounded-t-[4px]' : 'rounded-b-[4px]',
                   )}
                   style={up ? { bottom: '50%', height: h } : { top: '50%', height: h }}
                 />
               </div>
-              <div className="mt-1 font-serif-tc text-sm leading-tight">{m.zhi}</div>
+              <div className="glyph mt-1 text-sm leading-tight">{m.zhi}</div>
               <div className={cn('text-[10px] leading-tight', TONE_TEXT[m.tone])}>{m.tone === 'steady' ? '・' : TONE_LABEL[m.tone]}</div>
             </li>
           )
@@ -174,7 +174,7 @@ function MonthList({ months }: { months: PairMonth[] }) {
         <tbody>
           {months.map((m) => (
             <tr key={m.index} className={cn('border-b border-dashed align-top last:border-b-0 max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:gap-x-3 max-sm:py-2.5', m.tone !== 'steady' && 'sm:bg-muted/30')}>
-              <th scope="row" className="py-2.5 pr-3 text-left font-serif-tc text-base font-normal whitespace-nowrap max-sm:py-0">
+              <th scope="row" className="glyph py-2.5 pr-3 text-left text-base whitespace-nowrap max-sm:py-0">
                 {m.ganZhi}
               </th>
               <td className="py-2.5 pr-3 text-xs whitespace-nowrap text-muted-foreground tabular max-sm:py-0 max-sm:leading-6">
@@ -198,8 +198,8 @@ export function LiuNianPanel({ r, year, onYearChange }: { r: PairResult; year: n
       <Panel>
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <h3 className="font-serif-tc text-3xl">
-              {year} <span className="text-cinnabar">{y.gz.ganZhi}</span>年
+            <h3 className="text-2xl font-semibold">
+              {year} <span className="glyph">{y.gz.ganZhi}</span>年
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
               整體節奏：<span className={TONE_TEXT[y.tone]}>{TONE_LABEL[y.tone]}</span>
@@ -216,7 +216,7 @@ export function LiuNianPanel({ r, year, onYearChange }: { r: PairResult; year: n
 
       <Panel>
         <SectionTitle>今年相處節奏提醒</SectionTitle>
-        <p className="font-serif-tc text-lg leading-relaxed">{rhythm[0]}</p>
+        <p className="text-base font-medium leading-relaxed">{rhythm[0]}</p>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed marker:text-muted-foreground">
           {rhythm.slice(1, -1).map((l) => (
             <li key={l}>{l}</li>

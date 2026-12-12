@@ -6,7 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>八字・合盤｜排盤與干支互動參考</title>
     <meta name="description" content="八字排盤、雙人合盤與多人群組五行分析，資料只存在本機。" />
-    <meta name="theme-color" content="#f6f1e7" />
+    <meta name="theme-color" content="#FFFFFF" />
+    <script>
+      // 首次繪製前套用主題，避免深色模式閃白（與 src/lib/theme.ts 同一個 key）
+      try {
+        if (localStorage.getItem('bazi-theme') === 'dark') {
+          document.documentElement.classList.add('dark')
+          document.documentElement.style.colorScheme = 'dark'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#111214')
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,12 +1,13 @@
 import { cn } from '@/lib/utils'
 import { STRONG_SHARE, WEAK_SHARE, WU_XING, type WuXing } from '@/lib/rules'
 
+/** 五行墨色：唯一來源是 index.css 的 --wx-* 變數（淺色／深色各一組），這裡只引用變數 */
 export const WX_COLOR: Record<WuXing, string> = {
-  木: '#3f8a5a',
-  火: '#c4502f',
-  土: '#c29a2c',
-  金: '#b8729c',
-  水: '#285a96',
+  木: 'var(--wx-wood)',
+  火: 'var(--wx-fire)',
+  土: 'var(--wx-earth)',
+  金: 'var(--wx-metal)',
+  水: 'var(--wx-water)',
 }
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
@@ -14,7 +15,7 @@ const pct = (n: number) => `${Math.round(n * 100)}%`
 export function WxChip({ el, className }: { el: WuXing; className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1', className)}>
-      <span className="inline-block size-2 rounded-full" style={{ background: WX_COLOR[el] }} />
+      <span className="inline-block size-1.5 shrink-0 rounded-full" style={{ background: WX_COLOR[el] }} />
       {el}
     </span>
   )
@@ -30,13 +31,13 @@ export function ElementBars({ shares, scores }: { shares: Record<WuXing, number>
         const tag = s < WEAK_SHARE ? '偏弱' : s > STRONG_SHARE ? '偏旺' : ''
         return (
           <div key={el} role="listitem" className="grid grid-cols-[1.5rem_1fr_5.5rem] items-center gap-3" title={`${el}：${scores[el].toFixed(1)} 分（${pct(s)}）`}>
-            <span className="font-serif-tc text-base">{el}</span>
-            <div className="relative h-3 rounded-sm bg-muted">
-              <div className="absolute inset-y-0 left-0 rounded-r-[4px]" style={{ width: `${(s / max) * 100}%`, background: WX_COLOR[el] }} />
+            <span className="text-sm font-semibold" style={{ color: WX_COLOR[el] }}>{el}</span>
+            <div className="relative h-1.5 rounded-full bg-track">
+              <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(s / max) * 100}%`, background: WX_COLOR[el] }} />
               <div className="absolute inset-y-[-3px] border-l border-dashed border-foreground/25" style={{ left: `${(WEAK_SHARE / max) * 100}%` }} />
             </div>
             <span className="tabular text-sm text-muted-foreground">
-              {pct(s)} <span className={cn('ml-1 text-xs', tag === '偏弱' && 'text-cinnabar', tag === '偏旺' && 'text-foreground')}>{tag}</span>
+              {pct(s)} <span className={cn('ml-1 text-xs', tag === '偏弱' && 'text-foreground', tag === '偏旺' && 'text-foreground')}>{tag}</span>
             </span>
           </div>
         )
@@ -74,21 +75,21 @@ export function ElementCompare({
           <div key={el} className="grid grid-cols-[1fr_3.5rem_1fr] items-center gap-0">
             <div className="flex items-center justify-end gap-2">
               <span className="tabular text-xs text-muted-foreground">{pct(a[el])}</span>
-              <div className="h-3 w-[70%] rounded-sm bg-muted" style={{ direction: 'rtl' }}>
-                <div className="h-full rounded-l-[4px]" style={{ width: `${(a[el] / max) * 100}%`, background: WX_COLOR[el] }} />
+              <div className="h-1.5 w-[70%] overflow-hidden rounded-full bg-track" style={{ direction: 'rtl' }}>
+                <div className="h-full rounded-full" style={{ width: `${(a[el] / max) * 100}%`, background: WX_COLOR[el] }} />
               </div>
             </div>
-            <div className="text-center font-serif-tc text-sm leading-tight">
+            <div className="text-center text-sm leading-tight font-semibold" style={{ color: WX_COLOR[el] }}>
               {el}
               {comp && (
-                <div className="text-[10px] text-cinnabar" title={`${comp.giver} 補 ${comp.receiver} 的${el}`}>
+                <div className="text-[10px] font-normal text-muted-foreground" title={`${comp.giver} 補 ${comp.receiver} 的${el}`}>
                   {comp.giver === nameA ? '補 →' : '← 補'}
                 </div>
               )}
             </div>
             <div className="flex items-center gap-2">
-              <div className="h-3 w-[70%] rounded-sm bg-muted">
-                <div className="h-full rounded-r-[4px]" style={{ width: `${(b[el] / max) * 100}%`, background: WX_COLOR[el] }} />
+              <div className="h-1.5 w-[70%] overflow-hidden rounded-full bg-track">
+                <div className="h-full rounded-full" style={{ width: `${(b[el] / max) * 100}%`, background: WX_COLOR[el] }} />
               </div>
               <span className="tabular text-xs text-muted-foreground">{pct(b[el])}</span>
             </div>
@@ -129,13 +130,13 @@ export function ElementRadar({
         return <line key={i} x1={c} y1={c} x2={x} y2={y} stroke="currentColor" className="text-border" strokeWidth={1} />
       })}
       {/* 偏弱門檻 */}
-      <polygon points={WU_XING.map((_, i) => pt(i, WEAK_SHARE).join(',')).join(' ')} fill="none" stroke="var(--cinnabar)" strokeDasharray="3 3" strokeWidth={1} opacity={0.6} />
+      <polygon points={WU_XING.map((_, i) => pt(i, WEAK_SHARE).join(',')).join(' ')} fill="none" stroke="var(--muted-foreground)" strokeDasharray="3 3" strokeWidth={1} opacity={0.6} />
       {members.map((m) => (
         <polygon key={m.name} points={poly(m.shares)} fill="none" stroke="currentColor" className="text-muted-foreground" strokeWidth={1} opacity={0.45}>
           <title>{m.name}</title>
         </polygon>
       ))}
-      <polygon points={poly(shares)} fill="var(--ink)" fillOpacity={0.08} stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" />
+      <polygon points={poly(shares)} fill="var(--foreground)" fillOpacity={0.08} stroke="var(--foreground)" strokeWidth={2} strokeLinejoin="round" />
       {WU_XING.map((k, i) => {
         const [x, y] = pt(i, shares[k])
         return (
@@ -150,10 +151,10 @@ export function ElementRadar({
         const miss = missing.includes(k)
         return (
           <g key={k}>
-            <text x={lx} y={ly - 2} textAnchor="middle" className="font-serif-tc" fontSize={15} fill={miss ? 'var(--cinnabar)' : 'var(--ink)'}>
+            <text x={lx} y={ly - 2} textAnchor="middle" fontSize={15} fontWeight={600} fill={miss ? 'var(--muted-foreground)' : 'var(--foreground)'}>
               {k}
             </text>
-            <text x={lx} y={ly + 13} textAnchor="middle" fontSize={11} fill={miss ? 'var(--cinnabar)' : 'currentColor'} className={miss ? '' : 'text-muted-foreground'}>
+            <text x={lx} y={ly + 13} textAnchor="middle" fontSize={11} fill={miss ? 'var(--muted-foreground)' : 'currentColor'} className={miss ? '' : 'text-muted-foreground'}>
               {pct(shares[k])}
               {miss ? ' 缺' : ''}
             </text>
@@ -164,12 +165,11 @@ export function ElementRadar({
   )
 }
 
-/** 分數 → 單色（朱紅）由淺到深；文字依底色切換 */
+/** 分數 → 中性灰階（與前景色混合），淺色與深色主題皆適用；高分格文字反白 */
 export function scoreColor(score: number): { bg: string; fg: string } {
   const t = Math.max(0, Math.min(1, (score - 40) / 50))
-  const l = 0.96 - t * 0.48
-  const ch = 0.02 + t * 0.11
-  return { bg: `oklch(${l.toFixed(3)} ${ch.toFixed(3)} 35)`, fg: l < 0.66 ? 'oklch(0.98 0.01 85)' : 'var(--ink)' }
+  const mix = Math.round(4 + t * 56)
+  return { bg: `color-mix(in oklab, var(--foreground) ${mix}%, var(--card))`, fg: mix > 34 ? 'var(--background)' : 'var(--foreground)' }
 }
 
 export function ScoreLegend() {

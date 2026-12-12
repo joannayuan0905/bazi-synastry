@@ -1,7 +1,10 @@
 import type { Gender, ZiMode, BirthInput } from './bazi'
+import { KV_STORE, withStore } from './idb'
 
-export type Tag = '家人' | '同事' | '朋友'
-export const TAGS: Tag[] = ['家人', '同事', '朋友']
+/** 標籤是自由字串；這四個是預設選項 */
+export type Tag = string
+export const TAG_PRESETS: Tag[] = ['家人', '朋友', '同事', '伴侶']
+export const TAG_MAX_LEN = 12
 
 export interface Person {
   id: string
@@ -60,40 +63,12 @@ export const SAMPLE_PEOPLE: Person[] = [
 
 /* ───────────── 儲存：IndexedDB，失敗退回 localStorage ───────────── */
 
-const DB_NAME = 'bazi-synastry'
-const STORE = 'kv'
 const KEY = 'people'
 const LS_KEY = 'bazi-synastry:people'
 const SEEDED_KEY = 'bazi-synastry:seeded'
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') return reject(new Error('no indexedDB'))
-    const req = indexedDB.open(DB_NAME, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-async function idbGet<T>(key: string): Promise<T | undefined> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key)
-    req.onsuccess = () => resolve(req.result as T | undefined)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-async function idbSet(key: string, value: unknown): Promise<void> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).put(value, key)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-}
+const idbGet = <T,>(key: string) => withStore<T | undefined>(KV_STORE, 'readonly', (st) => st.get(key) as IDBRequest<T | undefined>)
+const idbSet = (key: string, value: unknown) => withStore(KV_STORE, 'readwrite', (st) => st.put(value, key))
 
 export type StorageKind = 'indexeddb' | 'localstorage' | 'memory'
 
@@ -111,6 +86,8 @@ export async function loadPeople(): Promise<{ people: Person[]; storage: Storage
       storage = 'memory'
     }
   }
+  // 舊資料遷移：缺 tags、tags 不是陣列等，一律正規化
+  if (stored) stored = Array.isArray(stored) ? stored.flatMap((p) => (p && typeof p === 'object' && p.id ? [normalizePerson(p)] : [])) : undefined
   let seeded = false
   try {
     seeded = localStorage.getItem(SEEDED_KEY) === '1'
@@ -157,22 +134,85 @@ export function parseImport(text: string): Person[] {
   return list.map((raw) => {
     const r = raw as Partial<Person>
     if (!r.name || !r.date) throw new Error('人物資料缺少暱稱或日期')
-    return {
-      id: r.id ?? newId(),
-      name: String(r.name),
-      gender: r.gender === 'male' ? 'male' : 'female',
-      date: String(r.date),
-      time: r.time ?? '',
-      timeUnknown: Boolean(r.timeUnknown) || !r.time,
-      cityId: r.cityId ?? 'custom',
-      longitude: Number(r.longitude ?? 120),
-      tzOffset: Number(r.tzOffset ?? 8),
-      useTrueSolar: Boolean(r.useTrueSolar),
-      ziMode: r.ziMode === 'midnight00' ? 'midnight00' : 'late23',
-      tags: Array.isArray(r.tags) ? (r.tags.filter((t) => TAGS.includes(t as Tag)) as Tag[]) : [],
-      note: r.note ?? '',
-      sample: Boolean(r.sample),
-      createdAt: Number(r.createdAt ?? Date.now()),
-    }
+    return normalizePerson(r)
   })
+}
+
+/* ───────────── 正規化與標籤 ───────────── */
+
+/** 清理標籤：去空白、去重、限制長度與數量 */
+export function cleanTags(raw: unknown): Tag[] {
+  if (!Array.isArray(raw)) return []
+  const out: Tag[] = []
+  for (const t of raw) {
+    if (typeof t !== 'string') continue
+    const v = t.trim().slice(0, TAG_MAX_LEN)
+    if (v && !out.includes(v)) out.push(v)
+  }
+  return out.slice(0, 8)
+}
+
+/** 任何來源（舊版儲存、匯入、分享）的人物資料都經過這裡，缺欄位補預設值 */
+export function normalizePerson(r: Partial<Person>): Person {
+  return {
+    id: r.id ?? newId(),
+    name: String(r.name ?? ''),
+    gender: r.gender === 'male' ? 'male' : 'female',
+    date: String(r.date ?? ''),
+    time: r.time ?? '',
+    timeUnknown: Boolean(r.timeUnknown) || !r.time,
+    cityId: r.cityId ?? 'custom',
+    longitude: Number(r.longitude ?? 120),
+    tzOffset: Number(r.tzOffset ?? 8),
+    useTrueSolar: Boolean(r.useTrueSolar),
+    ziMode: r.ziMode === 'midnight00' ? 'midnight00' : 'late23',
+    tags: cleanTags(r.tags),
+    note: r.note ?? '',
+    sample: Boolean(r.sample),
+    createdAt: Number(r.createdAt ?? Date.now()),
+  }
+}
+
+/** 側欄篩選用的標籤清單：預設標籤在前（不論是否有人使用），其後是自訂標籤（依使用次數） */
+export function allTags(people: Pick<Person, 'tags'>[]): Tag[] {
+  const count = new Map<Tag, number>()
+  for (const p of people) for (const t of p.tags) count.set(t, (count.get(t) ?? 0) + 1)
+  const custom = [...count.keys()].filter((t) => !TAG_PRESETS.includes(t)).sort((a, b) => count.get(b)! - count.get(a)! || a.localeCompare(b, 'zh-Hant'))
+  return [...TAG_PRESETS, ...custom]
+}
+
+/**
+ * 依名字／標籤搜尋與標籤篩選人物：
+ * - query：名字或任一標籤包含此字串（不分大小寫，前後空白忽略）
+ * - tags：有選任何標籤時，人物需至少帶有其中一個（OR）
+ */
+export function filterPeople<T extends Pick<Person, 'name' | 'tags'>>(people: T[], query: string, tags: Tag[]): T[] {
+  const q = query.trim().toLowerCase()
+  return people.filter((p) => {
+    if (tags.length && !p.tags.some((t) => tags.includes(t))) return false
+    if (!q) return true
+    return p.name.toLowerCase().includes(q) || p.tags.some((t) => t.toLowerCase().includes(q))
+  })
+}
+
+/** 同一人判定：名字＋出生資料相同（用於分享匯入去重） */
+export const personKey = (p: Pick<Person, 'name' | 'date' | 'time' | 'timeUnknown' | 'gender'>) =>
+  [p.name.trim(), p.gender, p.date, p.timeUnknown ? '' : p.time].join('|')
+
+/** 把 incoming 加進 list，依 personKey 去重；回傳新清單與實際新增的人 */
+export function mergePeople(list: Person[], incoming: Person[]): { people: Person[]; added: Person[]; existing: Person[] } {
+  const keys = new Map(list.map((p) => [personKey(p), p]))
+  const added: Person[] = []
+  const existing: Person[] = []
+  for (const p of incoming) {
+    const k = personKey(p)
+    const hit = keys.get(k)
+    if (hit) existing.push(hit)
+    else {
+      const np = { ...p, id: newId(), sample: false, createdAt: Date.now() }
+      keys.set(k, np)
+      added.push(np)
+    }
+  }
+  return { people: [...list, ...added], added, existing }
 }

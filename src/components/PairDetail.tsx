@@ -15,7 +15,7 @@ const GROUPS: { title: string; kinds: RelationKind[] }[] = [
 
 function Pts({ n }: { n: number }) {
   return (
-    <span className={cn('tabular inline-block w-9 shrink-0 text-right font-medium', n > 0 ? 'text-jade' : n < 0 ? 'text-cinnabar' : 'text-muted-foreground')}>
+    <span className={cn('tabular inline-block w-9 shrink-0 text-right font-medium', 'text-muted-foreground')}>
       {n > 0 ? `+${n}` : n}
     </span>
   )
@@ -57,7 +57,7 @@ function RuleRow({ it, value, title }: { it: ScoreItem; value: string; title?: R
           <Pts n={it.points} />
           <span className="min-w-0">
             {title ?? it.label}
-            {it.spouse && <span className="ml-2 text-xs text-cinnabar">夫妻宮</span>}
+            {it.spouse && <span className="ml-2 text-xs text-foreground">夫妻宮</span>}
             {it.where && <span className="block text-xs text-muted-foreground">{it.where}</span>}
           </span>
         </span>
@@ -73,9 +73,9 @@ export function ScoreHero({ r, compact }: { r: PairResult; compact?: boolean }) 
   return (
     <div className={cn('flex items-end gap-4', compact && 'gap-3')}>
       <div className="leading-none">
-        <div className="mb-2 text-xs tracking-[0.2em] text-muted-foreground">參考契合度</div>
-        <span className={cn('tabular font-serif-tc', compact ? 'text-5xl' : 'text-7xl')}>{r.score}</span>
-        <span className="ml-1 text-lg text-muted-foreground">/ 100</span>
+        <div className="mb-1.5 text-xs tracking-[0.1em] text-muted-foreground">參考契合度</div>
+        <span className={cn('tabular font-semibold tracking-tight', compact ? 'text-3xl' : 'text-4xl')}>{r.score}</span>
+        <span className="ml-1.5 text-sm text-muted-foreground">/ 100</span>
       </div>
       <div className="mb-1 max-w-[14rem] text-xs leading-relaxed text-muted-foreground">
         基準 {r.baseline} 分，依下方明細加減。
@@ -125,8 +125,8 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
               )
             })}
           </Accordion>
-          <div className="mt-5 border-l-2 border-cinnabar/50 pl-3 text-sm">
-            <h4 className="mb-1 text-xs text-cinnabar">日支・夫妻宮</h4>
+          <div className="mt-5 border-l-2 border-faint pl-3 text-sm">
+            <h4 className="mb-1 text-xs text-foreground">日支・夫妻宮</h4>
             {r.spouseNotes.map((n) => (
               <p key={n}>{n}</p>
             ))}
@@ -139,7 +139,7 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
           {r.favorMatches.length > 0 ? (
             <ul className="mt-4 space-y-1 text-sm">
               {r.favorMatches.map((m) => (
-                <li key={`${m.giver}${m.role}${m.element}`} className={cn(m.role === '忌神' ? 'text-cinnabar' : 'font-medium')}>
+                <li key={`${m.giver}${m.role}${m.element}`} className={cn(m.role === '忌神' ? 'text-foreground' : 'font-medium')}>
                   <span className="tabular mr-2">{m.points > 0 ? `+${m.points}` : m.points}</span>
                   {m.role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${m.role}：${m.element}`}
                 </li>

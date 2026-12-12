@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { CITY_PRESETS, computeChart, fmtLocal, pillarString } from '@/lib/bazi'
-import { TAGS, newId, toBirthInput, type Person, type Tag } from '@/lib/people'
+import { cleanTags, newId, toBirthInput, type Person } from '@/lib/people'
+import { TagEditor } from './TagEditor'
 
 const blank = (): Person => ({
   id: newId(),
@@ -70,7 +71,7 @@ export function PersonDialog({
     const year = Number(p.date.slice(0, 4))
     if (year < 1901 || year > 2099) return setError('出生年份請介於 1901–2099')
     if (!p.timeUnknown && !/^\d{2}:\d{2}$/.test(p.time)) return setError('請輸入出生時間，或勾選「時辰不明」')
-    onSave({ ...p, name: p.name.trim(), sample: initial?.sample && initial.name === p.name.trim() ? initial.sample : false })
+    onSave({ ...p, tags: cleanTags(p.tags), name: p.name.trim(), sample: initial?.sample && initial.name === p.name.trim() ? initial.sample : false })
   }
 
   const city = CITY_PRESETS.find((c) => c.id === p.cityId)
@@ -79,7 +80,7 @@ export function PersonDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="font-serif-tc text-xl">{initial ? '編輯人物' : '新增人物'}</DialogTitle>
+          <DialogTitle className="text-xl">{initial ? '編輯人物' : '新增人物'}</DialogTitle>
           <DialogDescription>資料只存在這台裝置的瀏覽器中。</DialogDescription>
         </DialogHeader>
 
@@ -157,7 +158,7 @@ export function PersonDialog({
             </div>
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-md border bg-muted/40 p-3">
+          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
             <div className="text-sm">
               <div className="font-medium">套用真太陽時</div>
               <div className="text-xs text-muted-foreground">
@@ -176,18 +177,8 @@ export function PersonDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label>標籤</Label>
-            <div className="flex gap-4">
-              {TAGS.map((t) => (
-                <label key={t} className="flex items-center gap-1.5 text-sm">
-                  <Checkbox
-                    checked={p.tags.includes(t)}
-                    onCheckedChange={(v) => set('tags', v === true ? [...p.tags, t] : p.tags.filter((x: Tag) => x !== t))}
-                  />
-                  {t}
-                </label>
-              ))}
-            </div>
+            <Label htmlFor="pd-tag">標籤</Label>
+            <TagEditor id="pd-tag" tags={p.tags} onChange={(t) => set('tags', t)} />
           </div>
 
           <div className="grid gap-2">
@@ -198,7 +189,7 @@ export function PersonDialog({
           {preview && (
             <div className="rounded-md border border-dashed px-3 py-2 text-sm">
               <span className="text-muted-foreground">預覽四柱：</span>
-              <span className="font-serif-tc tracking-wider">{preview}</span>
+              <span className="tracking-wider">{preview}</span>
               {solarNote && <div className="mt-1 text-xs text-muted-foreground">{solarNote}</div>}
             </div>
           )}

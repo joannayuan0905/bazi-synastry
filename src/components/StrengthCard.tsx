@@ -21,7 +21,7 @@ function Verdict({ s }: { s: StrengthResult }) {
     <span>
       {s.verdict}
       {s.lean && <span className="text-muted-foreground">{s.lean}</span>}
-      {s.extreme && <span className="text-cinnabar">・{s.extreme}</span>}
+      {s.extreme && <span className="text-foreground">・{s.extreme}</span>}
     </span>
   )
 }
@@ -48,12 +48,12 @@ export function StrengthCard({ chart }: { chart: Chart }) {
   const order = [s.yong, s.xi, s.ji, s.chou, s.xian]
   return (
     <Panel>
-      <SectionTitle aside={s.precision === 'low' ? <span className="text-cinnabar">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
+      <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
         喜用神
       </SectionTitle>
       <div className="grid gap-6 md:grid-cols-[minmax(0,15rem)_1fr]">
         <div>
-          <p className="font-serif-tc text-2xl">
+          <p className="text-xl font-semibold">
             <Verdict s={s} />
             <span className="ml-2 align-middle text-sm tabular text-muted-foreground">{s.score} 分</span>
           </p>
@@ -62,7 +62,7 @@ export function StrengthCard({ chart }: { chart: Chart }) {
             {FAVOR_ROLES.map((role, i) => (
               <div key={role} className="contents">
                 <dt className={cn(i < 2 ? 'text-foreground' : 'text-muted-foreground')}>{role}</dt>
-                <dd className={cn('font-serif-tc text-base', i === 0 && 'font-medium')}>
+                <dd className={cn('text-base', i === 0 && 'font-medium')}>
                   <WxChip el={order[i]} />
                 </dd>
                 <dd className="text-xs text-muted-foreground">{ROLE_HINT[role]}</dd>
@@ -85,7 +85,7 @@ export function StrengthCard({ chart }: { chart: Chart }) {
             ))}
           </ol>
           {s.notes.length > 0 && (
-            <ul className="mt-3 space-y-1 border-l-2 border-cinnabar/40 pl-3 text-sm">
+            <ul className="mt-3 space-y-1 border-l-2 border-faint pl-3 text-sm">
               {s.notes.map((n) => (
                 <li key={n}>{n}</li>
               ))}
@@ -131,7 +131,7 @@ export function StrengthCompare({ people, matches }: { people: PersonRef[]; matc
                   <td key={role} className="py-2.5 pr-3 align-top whitespace-nowrap">
                     <WxChip el={el} />
                     {m && (
-                      <span className={cn('block max-w-[6rem] truncate text-xs', role === '忌神' ? 'text-cinnabar' : 'text-indigo-ink')} title={`${m.giver}命局偏旺`}>
+                      <span className={cn('block max-w-[6rem] truncate text-xs', role === '忌神' ? 'text-foreground' : 'text-foreground')} title={`${m.giver}命局偏旺`}>
                         {m.giver}旺
                       </span>
                     )}

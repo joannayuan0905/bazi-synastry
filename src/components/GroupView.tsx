@@ -6,9 +6,10 @@ import type { GroupResult, PairResult } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
 import { ElementRadar, ScoreLegend, WxChip, scoreColor } from './charts'
 import { PairDetail, ScoreHero } from './PairDetail'
+import { SaveReportButton } from './PairView'
 import { CopyPromptButton, Panel, SectionTitle } from './shared'
 
-export function GroupView({ g }: { g: GroupResult }) {
+export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: () => void }) {
   const [open, setOpen] = useState<PairResult | null>(null)
   const n = g.members.length
   const best = [...g.pairs].sort((a, b) => b.score - a.score)[0]
@@ -16,9 +17,9 @@ export function GroupView({ g }: { g: GroupResult }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2">
-          <p className="text-xs tracking-[0.3em] text-cinnabar">群組合盤・{n} 人</p>
-          <h2 className="font-serif-tc text-3xl">兩兩矩陣</h2>
+        <div className="min-w-0 space-y-1">
+          <p className="text-xs tracking-[0.12em] text-muted-foreground">群組合盤・{n} 人</p>
+          <h2 className="text-2xl font-semibold">兩兩矩陣</h2>
           <p className="text-sm text-muted-foreground">
             平均參考契合度 <span className="tabular font-medium text-foreground">{g.average}</span>
             {best && best !== worst && (
@@ -28,7 +29,10 @@ export function GroupView({ g }: { g: GroupResult }) {
             )}
           </p>
         </div>
-        <CopyPromptButton build={() => buildGroupPrompt(g)} />
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <SaveReportButton onClick={onSaveReport} />
+          <CopyPromptButton build={() => buildGroupPrompt(g)} />
+        </div>
       </div>
 
       <Panel>
@@ -55,7 +59,7 @@ export function GroupView({ g }: { g: GroupResult }) {
                     const r = g.matrix[i][j]
                     if (!r)
                       return (
-                        <td key={col.id} className="size-14 rounded-sm bg-muted/50 text-center text-xs text-muted-foreground sm:size-16">
+                        <td key={col.id} className="size-14 rounded-md border border-dashed text-center text-xs text-muted-foreground sm:size-16">
                           —
                         </td>
                       )
@@ -65,7 +69,7 @@ export function GroupView({ g }: { g: GroupResult }) {
                         <button
                           type="button"
                           onClick={() => setOpen(r)}
-                          className="tabular flex size-14 items-center justify-center rounded-sm font-serif-tc text-lg transition-transform hover:scale-[1.04] focus-visible:outline-2 focus-visible:outline-ink sm:size-16 sm:text-xl"
+                          className="tabular flex size-14 items-center justify-center rounded-md text-base font-medium transition-transform hover:scale-[1.04] focus-visible:outline-2 focus-visible:outline-ring sm:size-16 sm:text-xl"
                           style={{ background: c.bg, color: c.fg }}
                           title={`${r.a.name} × ${r.b.name}：${r.score}`}
                           aria-label={`${r.a.name} 與 ${r.b.name} 參考契合度 ${r.score}，點擊查看明細`}
@@ -99,7 +103,7 @@ export function GroupView({ g }: { g: GroupResult }) {
                 <>
                   群組偏弱：
                   {g.missing.map((el) => (
-                    <WxChip key={el} el={el} className="mr-2 text-cinnabar" />
+                    <WxChip key={el} el={el} className="mr-2 text-foreground" />
                   ))}
                 </>
               ) : (
@@ -116,7 +120,7 @@ export function GroupView({ g }: { g: GroupResult }) {
           <ul className="space-y-3 text-sm">
             {g.flows.map((f) => (
               <li key={f.element} className="grid grid-cols-[2.5rem_1fr] gap-2">
-                <WxChip el={f.element} className="font-serif-tc text-base" />
+                <WxChip el={f.element} className="text-base" />
                 <div>
                   <span className="text-muted-foreground">偏弱：</span>
                   {f.receivers.join('、')}
@@ -124,10 +128,10 @@ export function GroupView({ g }: { g: GroupResult }) {
                   {f.givers.length ? (
                     <>
                       <span className="text-muted-foreground">可補者：</span>
-                      <span className="text-jade">{f.givers.join('、')}</span>
+                      <span className="text-foreground">{f.givers.join('、')}</span>
                     </>
                   ) : (
-                    <span className="text-cinnabar">群組內無人偏旺，屬共同課題</span>
+                    <span className="text-foreground">群組內無人偏旺，屬共同課題</span>
                   )}
                 </div>
               </li>
@@ -140,7 +144,7 @@ export function GroupView({ g }: { g: GroupResult }) {
               {g.roles.map((r) => (
                 <li key={r.id} className="flex items-baseline gap-3 text-sm">
                   <span className="min-w-0 flex-1 truncate">{r.name}</span>
-                  <span className="rounded-sm border px-2 py-0.5 font-serif-tc">{r.role}</span>
+                  <span className="rounded-sm border px-2 py-0.5">{r.role}</span>
                   <span className="hidden w-48 text-xs text-muted-foreground sm:inline">{r.desc}</span>
                 </li>
               ))}
@@ -171,7 +175,7 @@ export function GroupView({ g }: { g: GroupResult }) {
                       key={el}
                       className={cn(
                         'tabular py-2 text-center',
-                        m.chart.weak.includes(el) && 'text-cinnabar',
+                        m.chart.weak.includes(el) && 'text-foreground',
                         m.chart.strong.includes(el) && 'font-medium',
                       )}
                     >
@@ -183,7 +187,7 @@ export function GroupView({ g }: { g: GroupResult }) {
               <tr className="border-t text-muted-foreground">
                 <td className="py-2">群組平均</td>
                 {WU_XING.map((el) => (
-                  <td key={el} className={cn('tabular py-2 text-center', g.missing.includes(el) && 'text-cinnabar')}>
+                  <td key={el} className={cn('tabular py-2 text-center', g.missing.includes(el) && 'text-foreground')}>
                     {Math.round(g.groupShares[el] * 100)}%
                   </td>
                 ))}
@@ -199,7 +203,7 @@ export function GroupView({ g }: { g: GroupResult }) {
           {open && (
             <div className="mx-auto w-full max-w-5xl overflow-y-auto px-4 pb-8 sm:px-6">
               <DrawerHeader className="px-0">
-                <DrawerTitle className="font-serif-tc text-2xl">
+                <DrawerTitle className="text-xl font-semibold">
                   {open.a.name} × {open.b.name}
                 </DrawerTitle>
                 <DrawerDescription>{SCORE_DISCLAIMER}</DrawerDescription>

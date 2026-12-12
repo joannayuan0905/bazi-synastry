@@ -14,8 +14,8 @@ export function SingleView({ person }: { person: PersonRef }) {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-2">
-          <p className="text-xs tracking-[0.3em] text-cinnabar">個人命盤</p>
-          <h2 className="font-serif-tc text-3xl">{person.name}</h2>
+          <p className="text-xs tracking-[0.12em] text-muted-foreground">個人命盤</p>
+          <h2 className="text-2xl font-semibold">{person.name}</h2>
           <ChartMeta chart={chart} />
         </div>
         <CopyPromptButton build={() => buildSinglePrompt(person)} />
@@ -48,7 +48,7 @@ export function SingleView({ person }: { person: PersonRef }) {
           aside={
             <>
               {yun.forward ? '順行' : '逆行'}・出生後約 {yun.startYear} 年 {yun.startMonth} 個月起運（{yun.startSolar}）
-              {yun.approximate && <span className="text-cinnabar">・時辰不明，起運為估算</span>}
+              {yun.approximate && <span className="text-foreground">・時辰不明，起運為估算</span>}
             </>
           }
         >
@@ -63,14 +63,14 @@ export function SingleView({ person }: { person: PersonRef }) {
                   key={d.index}
                   className={cn(
                     'w-[4.6rem] rounded-sm border px-2 py-2.5 text-center',
-                    cur ? 'border-ink bg-ink text-paper' : 'bg-card/60',
+                    cur ? 'border-primary bg-primary text-primary-foreground' : 'bg-card',
                     d.endYear < thisYear && !cur && 'opacity-55',
                   )}
                 >
-                  <div className="font-serif-tc text-xl leading-tight">{d.ganZhi[0]}</div>
-                  <div className="font-serif-tc text-xl leading-tight">{d.ganZhi[1]}</div>
-                  <div className={cn('mt-1.5 text-[11px] tabular', cur ? 'text-paper/80' : 'text-muted-foreground')}>{d.startAge} 歲</div>
-                  <div className={cn('text-[11px] tabular', cur ? 'text-paper/80' : 'text-muted-foreground')}>{d.startYear}</div>
+                  <div className="glyph text-xl leading-tight">{d.ganZhi[0]}</div>
+                  <div className="glyph text-xl leading-tight">{d.ganZhi[1]}</div>
+                  <div className={cn('mt-1.5 text-[11px] tabular', cur ? 'text-primary-foreground/70' : 'text-muted-foreground')}>{d.startAge} 歲</div>
+                  <div className={cn('text-[11px] tabular', cur ? 'text-primary-foreground/70' : 'text-muted-foreground')}>{d.startYear}</div>
                 </li>
               )
             })}
@@ -87,8 +87,8 @@ export function SingleView({ person }: { person: PersonRef }) {
                 const cur = l.year === thisYear
                 return (
                   <li key={l.year} className="relative w-16 text-center">
-                    <div className={cn('mx-auto mb-1.5 size-2 rounded-full', cur ? 'bg-cinnabar ring-4 ring-cinnabar/15' : 'bg-border')} />
-                    <div className={cn('font-serif-tc text-base', cur && 'text-cinnabar')}>{l.ganZhi}</div>
+                    <div className={cn('mx-auto mb-1.5 size-2 rounded-full', cur ? 'bg-foreground ring-4 ring-foreground/10' : 'bg-border')} />
+                    <div className={cn('glyph text-base', !cur && 'text-muted-foreground')}>{l.ganZhi}</div>
                     <div className="text-[11px] tabular text-muted-foreground">{l.year}</div>
                     <div className="text-[11px] tabular text-muted-foreground">{l.age} 歲</div>
                   </li>

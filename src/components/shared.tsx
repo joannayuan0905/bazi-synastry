@@ -24,8 +24,7 @@ export async function copyText(text: string) {
 export function CopyPromptButton({ build, className }: { build: () => string; className?: string }) {
   return (
     <Button
-      size="lg"
-      className={cn('gap-2 bg-cinnabar text-white shadow-none hover:bg-cinnabar/90', className)}
+      className={cn('gap-2 shadow-none', className)}
       onClick={async () => {
         await copyText(build())
         toast.success('已複製！', { description: '貼到任一 AI 對話中即可請它解盤' })
@@ -39,25 +38,28 @@ export function CopyPromptButton({ build, className }: { build: () => string; cl
 
 export function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border/80 pb-2">
-      <h3 className="font-serif-tc text-lg whitespace-nowrap">{children}</h3>
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b pb-2">
+      <h3 className="text-sm font-semibold whitespace-nowrap">{children}</h3>
       {aside && <div className="text-xs text-muted-foreground">{aside}</div>}
     </div>
   )
 }
 
 export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <section className={cn('min-w-0 rounded-md border bg-card/70 p-5 sm:p-6', className)}>{children}</section>
+  return <section className={cn('min-w-0 rounded-[10px] border bg-card p-4 sm:px-5 sm:py-4', className)}>{children}</section>
 }
 
-const Char = ({ ch, wx, size = 'lg' }: { ch: string; wx: keyof typeof WX_COLOR; size?: 'lg' | 'md' }) => (
-  <span className={cn('font-serif-tc leading-none', size === 'lg' ? 'text-3xl sm:text-4xl' : 'text-2xl')}>
-    {ch}
-    <span className="ml-0.5 align-top text-[10px] font-sans" style={{ color: WX_COLOR[wx] }}>
-      {wx}
+/** 天干地支字形：Noto Serif TC 600，字色＝五行墨色；旁邊 faint 小字標五行，作為不靠顏色的備援 */
+export function Glyph({ ch, wx, className }: { ch: string; wx: keyof typeof WX_COLOR; className?: string }) {
+  return (
+    <span className={cn('inline-flex items-baseline leading-none', className)}>
+      <span className="glyph" style={{ color: WX_COLOR[wx] }}>{ch}</span>
+      <span className="ml-0.5 w-2.5 text-[10px] font-normal text-faint">{wx}</span>
     </span>
-  </span>
-)
+  )
+}
+
+const Char = ({ ch, wx }: { ch: string; wx: keyof typeof WX_COLOR }) => <Glyph ch={ch} wx={wx} className="pl-3 text-3xl sm:text-4xl" />
 
 /** 傳統四柱表：由右至左為年月日時的直式排法在手機上不易閱讀，這裡採左→右「時日月年」傳統順序 */
 export function PillarTable({ chart }: { chart: Chart }) {
@@ -71,7 +73,7 @@ export function PillarTable({ chart }: { chart: Chart }) {
           <tr className="border-b">
             <th className={rowLabel} />
             {order.map((k, i) => (
-              <th key={k} className={cn('pb-2 text-sm font-normal text-muted-foreground', k === 'day' && 'text-cinnabar')}>
+              <th key={k} className={cn('pb-2 text-sm font-normal text-muted-foreground', k === 'day' && 'font-medium text-foreground')}>
                 {PILLAR_LABEL[k]}
                 {!cols[i] && <span className="ml-1 text-xs">（不明）</span>}
               </th>
@@ -82,19 +84,19 @@ export function PillarTable({ chart }: { chart: Chart }) {
           <tr className="border-b border-dashed">
             <th className={rowLabel}>十神</th>
             {cols.map((p, i) => (
-              <td key={i} className="py-2.5 text-sm">{p ? <span className={cn(p.key === 'day' && 'text-cinnabar')}>{p.ganTenGod}</span> : '—'}</td>
+              <td key={i} className="py-2.5 text-sm">{p ? <span className={cn(p.key === 'day' && 'font-medium')}>{p.ganTenGod}</span> : '—'}</td>
             ))}
           </tr>
           <tr>
             <th className={rowLabel}>天干</th>
             {cols.map((p, i) => (
-              <td key={i} className="pt-4 pb-2">{p ? <Char ch={p.gan} wx={p.ganWuXing} /> : <span className="text-2xl text-border">？</span>}</td>
+              <td key={i} className="pt-4 pb-2">{p ? <Char ch={p.gan} wx={p.ganWuXing} /> : <span className="glyph text-2xl text-faint">？</span>}</td>
             ))}
           </tr>
           <tr className="border-b border-dashed">
             <th className={rowLabel}>地支</th>
             {cols.map((p, i) => (
-              <td key={i} className="pt-2 pb-4">{p ? <Char ch={p.zhi} wx={p.zhiWuXing} /> : <span className="text-2xl text-border">？</span>}</td>
+              <td key={i} className="pt-2 pb-4">{p ? <Char ch={p.zhi} wx={p.zhiWuXing} /> : <span className="glyph text-2xl text-faint">？</span>}</td>
             ))}
           </tr>
           <tr className="border-b border-dashed">
@@ -128,18 +130,27 @@ export function MiniChart({ name, chart }: { name: string; chart: Chart }) {
   const order = ['year', 'month', 'day', 'time'] as const
   return (
     <div className="min-w-0">
-      <div className="mb-2 flex items-baseline gap-2">
-        <span className="truncate font-serif-tc text-lg">{name}</span>
+      <div className="mb-1.5 flex items-baseline gap-2">
+        <span className="truncate text-sm font-semibold">{name}</span>
         <span className="text-xs text-muted-foreground">日主 {chart.dayMaster}{chart.dayMasterWuXing}</span>
       </div>
-      <div className="grid grid-cols-4 gap-1 text-center">
+      <div className="grid grid-cols-4 gap-2 text-center">
         {order.map((k) => {
           const p = chart.pillars.find((x) => x.key === k)
           return (
-            <div key={k} className={cn('rounded-sm border py-2', k === 'day' && 'border-cinnabar/40 bg-cinnabar/5')}>
-              <div className="text-[10px] text-muted-foreground">{PILLAR_LABEL[k].replace('柱', '')}</div>
-              <div className="font-serif-tc text-xl leading-tight">{p ? p.gan : '？'}</div>
-              <div className="font-serif-tc text-xl leading-tight">{p ? p.zhi : '？'}</div>
+            <div key={k} className={cn('rounded-md border bg-card pt-1 pb-1.5', k === 'day' && 'border-day-border bg-day')}>
+              <div className="text-[10.5px] tracking-[0.1em] text-faint">{PILLAR_LABEL[k].replace('柱', '')}</div>
+              {p ? (
+                <div className="flex flex-col items-center gap-1 pt-0.5 text-[21px] leading-[1.25]">
+                  <Glyph ch={p.gan} wx={p.ganWuXing} className="pl-3" />
+                  <Glyph ch={p.zhi} wx={p.zhiWuXing} className="pl-3" />
+                </div>
+              ) : (
+                <div className="glyph flex flex-col items-center gap-1 pt-0.5 text-[21px] leading-[1.25] text-faint">
+                  <span>？</span>
+                  <span>？</span>
+                </div>
+              )}
             </div>
           )
         })}
@@ -169,7 +180,7 @@ export function Warnings({ chart }: { chart: Chart }) {
   return (
     <div className="space-y-1">
       {chart.warnings.map((w) => (
-        <Badge key={w} variant="outline" className="h-auto whitespace-normal border-cinnabar/30 bg-cinnabar/5 py-1 text-left font-normal text-foreground">
+        <Badge key={w} variant="outline" className="h-auto whitespace-normal py-1 text-left font-normal text-foreground">
           {w}
         </Badge>
       ))}

@@ -1,21 +1,66 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Menu, Pencil, Plus, Trash2, Upload, Users } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Bookmark, Download, Link2, Menu, Moon, Pencil, Plus, Search, Sun, Trash2, Upload, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Toaster } from '@/components/ui/sonner'
 import { GroupView } from '@/components/GroupView'
-import { PairView } from '@/components/PairView'
+import { PairView, type PairTab } from '@/components/PairView'
 import { PersonDialog } from '@/components/PersonDialog'
+import { ReportsSheet, SaveReportDialog, type SaveDraft } from '@/components/Reports'
 import { SingleView } from '@/components/SingleView'
+import { TagChip } from '@/components/TagEditor'
+import { copyText } from '@/components/shared'
 import { computeChart, type Chart } from '@/lib/bazi'
-import { exportJson, loadPeople, parseImport, savePeople, toBirthInput, type Person, type StorageKind } from '@/lib/people'
+import {
+  allTags,
+  exportJson,
+  filterPeople,
+  loadPeople,
+  mergePeople,
+  parseImport,
+  savePeople,
+  toBirthInput,
+  type Person,
+  type StorageKind,
+  type Tag,
+} from '@/lib/people'
+import { createReport, defaultReportName, groupSummary, pairSummary, putReport, type SavedReport } from '@/lib/reports'
+import { LIUNIAN_DEFAULT_YEAR } from '@/lib/rules'
+import { buildShareUrl, modeFor, parseShareHash, type ViewMode } from '@/lib/share'
 import { analyzeGroup, analyzePair, type PersonRef } from '@/lib/synastry'
+import { applyTheme, readTheme, type Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const SELECTED_KEY = 'bazi-synastry:selected'
+
+/** 暫時檢視：開啟分享連結或已存報告時，用快照中的人物渲染，不寫入人物清單 */
+interface TempView {
+  kind: 'share' | 'report'
+  title: string
+  mode: ViewMode
+  year: number
+  people: Person[]
+}
+
+function clearHash() {
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+}
+
+function chartsFor(list: Person[]) {
+  const m = new Map<string, Chart | Error>()
+  for (const p of list) {
+    try {
+      m.set(p.id, computeChart(toBirthInput(p)))
+    } catch (e) {
+      m.set(p.id, e as Error)
+    }
+  }
+  return m
+}
 
 function readSelected(): string[] | null {
   try {
@@ -35,7 +80,41 @@ export default function App() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState<Person | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [tagFilter, setTagFilter] = useState<Tag[]>([])
+  const [pairTab, setPairTab] = useState<PairTab>('natal')
+  const [year, setYear] = useState(LIUNIAN_DEFAULT_YEAR)
+  const [temp, setTemp] = useState<TempView | null>(null)
+  const [theme, setTheme] = useState<Theme>(readTheme)
+  const [reportsOpen, setReportsOpen] = useState(false)
+  const [saveDraft, setSaveDraft] = useState<SaveDraft | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => applyTheme(theme), [theme])
+
+  const enterTemp = useCallback((t: TempView) => {
+    setTemp(t)
+    setPairTab(t.mode === 'liunian' ? 'liunian' : 'natal')
+    setYear(t.year)
+    window.scrollTo({ top: 0 })
+  }, [])
+
+  // 分享連結：載入時與 hash 改變時解析；格式錯誤 → toast 並忽略
+  useEffect(() => {
+    const handle = () => {
+      const res = parseShareHash(location.hash)
+      if (!res) return
+      if (!res.ok) {
+        toast.error('無法開啟分享連結', { description: res.error })
+        clearHash()
+        return
+      }
+      enterTemp({ kind: 'share', title: '分享的命盤', ...res.state })
+    }
+    handle()
+    window.addEventListener('hashchange', handle)
+    return () => window.removeEventListener('hashchange', handle)
+  }, [enterTemp])
 
   useEffect(() => {
     loadPeople().then(({ people, storage }) => {
@@ -61,30 +140,88 @@ export default function App() {
     }
   }, [selected, loaded])
 
-  const charts = useMemo(() => {
-    const m = new Map<string, Chart | Error>()
-    for (const p of people) {
-      try {
-        m.set(p.id, computeChart(toBirthInput(p)))
-      } catch (e) {
-        m.set(p.id, e as Error)
-      }
+  const charts = useMemo(() => chartsFor(people), [people])
+  const tempCharts = useMemo(() => (temp ? chartsFor(temp.people) : null), [temp])
+
+  const refs: PersonRef[] = useMemo(() => {
+    const src = temp ? temp.people : people.filter((p) => selected.includes(p.id))
+    const cm = temp ? tempCharts! : charts
+    return src.flatMap((p) => {
+      const c = cm.get(p.id)
+      return c && !(c instanceof Error) ? [{ id: p.id, name: p.name, chart: c }] : []
+    })
+  }, [temp, tempCharts, people, selected, charts])
+
+  /** 目前畫面上的人物（出生資料），分享與存報告都用它 */
+  const viewPeople = useMemo(() => {
+    const src = temp ? temp.people : people
+    return refs.map((r) => src.find((p) => p.id === r.id)!).filter(Boolean)
+  }, [refs, temp, people])
+
+  const pair = useMemo(() => (refs.length === 2 ? analyzePair(refs[0], refs[1]) : null), [refs])
+  const group = useMemo(() => (refs.length >= 3 ? analyzeGroup(refs) : null), [refs])
+  const mode = modeFor(refs.length, pairTab === 'liunian')
+
+  const visible = useMemo(() => filterPeople(people, query, tagFilter), [people, query, tagFilter])
+  const tagOptions = useMemo(() => allTags(people), [people])
+
+  const share = async () => {
+    if (!viewPeople.length) return
+    const url = buildShareUrl({ mode, year, people: viewPeople }, location.href)
+    await copyText(url)
+    toast.success('已複製分享連結', { description: '連結內含出生資料，對方開啟即可看到同樣的畫面；不經過任何伺服器。' })
+  }
+
+  const closeTemp = () => {
+    setTemp(null)
+    clearHash()
+  }
+
+  const keepTemp = () => {
+    if (!temp) return
+    const { people: next, added, existing } = mergePeople(people, temp.people)
+    setPeople(next)
+    setSelected([...existing, ...added].map((p) => p.id))
+    toast.success(`已存入 ${added.length} 位人物`, existing.length ? { description: `${existing.length} 位已在清單中，未重複新增` } : undefined)
+    closeTemp()
+  }
+
+  const openSave = () => {
+    if (mode === 'single') return
+    const names = viewPeople.map((p) => p.name)
+    const summary = group ? groupSummary(group) : pair ? pairSummary(pair, mode === 'liunian' ? 'liunian' : 'pair', year) : []
+    setSaveDraft({
+      mode,
+      year,
+      people: viewPeople,
+      score: group ? group.average : (pair?.score ?? 0),
+      summary,
+      name: defaultReportName(names, mode, year),
+    })
+  }
+
+  const doSave = async (name: string, note: string) => {
+    if (!saveDraft) return
+    const { mode, year, people, score, summary } = saveDraft
+    try {
+      await putReport(createReport({ mode, year, people, score, summary, name, note }))
+      toast.success('已儲存報告', { description: name })
+      setSaveDraft(null)
+    } catch (e) {
+      toast.error('儲存失敗', { description: (e as Error).message })
     }
-    return m
-  }, [people])
+  }
 
-  const refs: PersonRef[] = useMemo(
-    () =>
-      people
-        .filter((p) => selected.includes(p.id))
-        .flatMap((p) => {
-          const c = charts.get(p.id)
-          return c && !(c instanceof Error) ? [{ id: p.id, name: p.name, chart: c }] : []
-        }),
-    [people, selected, charts],
-  )
+  const openReport = (r: SavedReport) => {
+    setReportsOpen(false)
+    enterTemp({ kind: 'report', title: r.name, mode: r.mode, year: r.year, people: r.people })
+  }
 
-  const toggle = (id: string, on: boolean) => setSelected((s) => (on ? [...s.filter((x) => x !== id), id] : s.filter((x) => x !== id)))
+  const toggle = (id: string, on: boolean) => {
+    // 在分享／報告檢視中改勾選 → 回到自己的人物清單
+    if (temp) closeTemp()
+    setSelected((s) => (on ? [...s.filter((x) => x !== id), id] : s.filter((x) => x !== id)))
+  }
 
   const save = (p: Person) => {
     setPeople((list) => (list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]))
@@ -126,9 +263,9 @@ export default function App() {
   const list = (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-1 pb-3">
-        <div className="text-sm">
-          人物 <span className="text-muted-foreground">({people.length})</span>
-          <span className="ml-2 text-xs text-muted-foreground">已選 {selected.length}</span>
+        <div className="text-[13px] font-semibold">
+          人物 <span className="font-normal text-muted-foreground">({people.length})</span>
+          <span className="ml-2 text-xs font-normal text-muted-foreground">已選 {selected.length}</span>
         </div>
         <Button
           size="sm"
@@ -144,22 +281,53 @@ export default function App() {
         </Button>
       </div>
 
-      <ul className="-mx-1 flex-1 space-y-0.5 overflow-y-auto">
-        {people.map((p) => {
+      {people.length > 0 && (
+        <div className="space-y-2 px-1 pb-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜尋名字或標籤"
+              aria-label="搜尋人物"
+              className="h-8 bg-background pl-8 text-sm shadow-none"
+            />
+            {query && (
+              <button type="button" aria-label="清除搜尋" onClick={() => setQuery('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1" role="group" aria-label="依標籤篩選">
+            {tagOptions.map((t) => {
+              const on = tagFilter.includes(t)
+              return (
+                <TagChip key={t} active={on} className="h-5 px-1.5 text-[11px]" onClick={() => setTagFilter((f) => (on ? f.filter((x) => x !== t) : [...f, t]))}>
+                  {t}
+                </TagChip>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto">
+        {visible.map((p) => {
           const c = charts.get(p.id)
           const on = selected.includes(p.id)
           return (
             <li
               key={p.id}
-              className={cn('group flex items-center gap-3 rounded-sm px-2 py-2 transition-colors', on ? 'bg-accent' : 'hover:bg-accent/50')}
+              className={cn(
+                'group flex items-center gap-3 rounded-lg border px-2.5 py-2 transition-colors',
+                on ? 'border-border bg-sidebar-accent' : 'border-transparent hover:bg-sidebar-accent/60',
+              )}
             >
               <Checkbox id={`sel-${p.id}`} checked={on} onCheckedChange={(v) => toggle(p.id, v === true)} aria-label={`選取 ${p.name}`} />
               <label htmlFor={`sel-${p.id}`} className="min-w-0 flex-1 cursor-pointer">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate text-sm">{p.name}</span>
-                  {p.tags.map((t) => (
-                    <span key={t} className="shrink-0 rounded-sm border px-1 text-[10px] leading-4 text-muted-foreground">{t}</span>
-                  ))}
+                <div className="flex items-baseline gap-1.5">
+                  <span className="truncate text-[13px] font-medium">{p.name}</span>
+                  {p.tags.length > 0 && <span className="shrink-0 truncate text-[11px] text-muted-foreground">{p.tags.join('・')}</span>}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {c instanceof Error || !c ? '資料錯誤' : `${c.dayMaster}${c.dayMasterWuXing}日主・${p.date}${p.timeUnknown ? '・時辰不明' : ''}`}
@@ -186,6 +354,14 @@ export default function App() {
           )
         })}
         {loaded && people.length === 0 && <li className="px-2 py-6 text-center text-sm text-muted-foreground">尚無人物，點「新增」開始。</li>}
+        {people.length > 0 && visible.length === 0 && (
+          <li className="px-2 py-6 text-center text-sm text-muted-foreground">
+            沒有符合的人物。
+            <button type="button" className="ml-1 underline underline-offset-2" onClick={() => { setQuery(''); setTagFilter([]) }}>
+              清除篩選
+            </button>
+          </li>
+        )}
       </ul>
 
       <div className="mt-3 space-y-2 border-t pt-3">
@@ -238,7 +414,7 @@ export default function App() {
   else if (refs.length === 0)
     main = (
       <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
-        <p className="font-serif-tc text-2xl">勾選一位人物開始</p>
+        <p className="text-2xl">勾選一位人物開始</p>
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted-foreground">
           勾 1 人看命盤，勾 2 人看合盤，勾 3 人以上看群組矩陣。
         </p>
@@ -249,42 +425,81 @@ export default function App() {
       </div>
     )
   else if (refs.length === 1) main = <SingleView person={refs[0]} />
-  else if (refs.length === 2) main = <PairView r={analyzePair(refs[0], refs[1])} />
-  else main = <GroupView g={analyzeGroup(refs)} />
+  else if (pair)
+    main = <PairView r={pair} tab={pairTab} onTabChange={setPairTab} year={year} onYearChange={setYear} onSaveReport={openSave} />
+  else if (group) main = <GroupView g={group} onSaveReport={openSave} />
+
+  const banner = temp && (
+    <div role="status" className="mb-6 flex flex-col gap-3 rounded-[10px] border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="font-medium">{temp.kind === 'share' ? '你正在查看分享的命盤' : `你正在查看已存報告「${temp.title}」`}</p>
+        <p className="text-xs text-muted-foreground">
+          {temp.kind === 'share' ? '這些人物只是暫時顯示，尚未存進你的清單。' : '報告為儲存當時的人物快照，不會影響你的清單。'}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button size="sm" onClick={keepTemp}>存入我的人物清單</Button>
+        <Button size="sm" variant="ghost" onClick={closeTemp} className="gap-1">
+          <X className="size-3.5" />
+          {temp.kind === 'share' ? '關閉分享' : '關閉報告'}
+        </Button>
+      </div>
+    </div>
+  )
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
-        <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b bg-background">
+        <div className="flex h-12 items-center gap-3 px-3 sm:px-6">
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="人物清單" onClick={() => setSheetOpen(true)}>
             <Menu className="size-5" />
           </Button>
-          <h1 className="font-serif-tc text-lg tracking-[0.15em]">
-            八字<span className="text-cinnabar">・</span>合盤
+          <h1 className="shrink-0 text-base font-semibold tracking-[0.06em]">
+            八字<span className="mx-0.5 text-faint">・</span>合盤
           </h1>
-          <span className="hidden text-xs text-muted-foreground sm:inline">排盤與干支互動參考</span>
-          <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="hidden sm:inline">模式</span>
-            <span className="rounded-sm border px-2 py-0.5 text-foreground">
-              {refs.length <= 1 ? '個人' : refs.length === 2 ? '雙人' : `群組 ${refs.length} 人`}
+          <span className="hidden text-xs text-muted-foreground lg:inline">排盤與干支互動參考</span>
+          <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+            <span className="mr-1 hidden rounded-md border bg-card px-2 py-0.5 text-xs md:inline">
+              {refs.length === 0 ? '未選取' : mode === 'single' ? '個人' : mode === 'pair' ? '雙人' : mode === 'liunian' ? '雙人・流年' : `群組 ${refs.length} 人`}
             </span>
+            <Button variant="ghost" size="sm" className="gap-1.5 px-2" onClick={share} disabled={!refs.length} aria-label="複製分享連結">
+              <Link2 className="size-4" />
+              <span className="hidden sm:inline">複製分享連結</span>
+            </Button>
+            <Button variant="ghost" size="sm" className="gap-1.5 px-2" onClick={() => setReportsOpen(true)} aria-label="已存報告">
+              <Bookmark className="size-4" />
+              <span className="hidden sm:inline">已存報告</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={theme === 'dark' ? '切換為淺色' : '切換為深色'}
+              title={theme === 'dark' ? '切換為淺色' : '切換為深色'}
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            >
+              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
           </div>
         </div>
       </header>
 
       <div className="flex">
-        <aside className="hidden w-72 shrink-0 border-r bg-sidebar/60 lg:block">
-          <div className="sticky top-14 h-[calc(100vh-3.5rem)] p-4">{list}</div>
+        <aside className="hidden w-72 shrink-0 border-r bg-sidebar lg:block">
+          <div className="sticky top-12 h-[calc(100vh-3rem)] px-3 py-4">{list}</div>
         </aside>
-        <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-12">
-          <div className="mx-auto max-w-6xl">{main}</div>
+        <main className="min-w-0 flex-1 px-4 py-5 sm:px-8 lg:px-10">
+          <div className="mx-auto max-w-6xl">
+            {banner}
+            {main}
+          </div>
         </main>
       </div>
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="top" className="max-h-[85vh] bg-background p-4">
+        <SheetContent side="top" className="max-h-[85vh] bg-sidebar p-4">
           <SheetHeader className="p-0 pb-2">
-            <SheetTitle className="font-serif-tc">人物清單</SheetTitle>
+            <SheetTitle>人物清單</SheetTitle>
             <SheetDescription>勾選人數決定顯示模式</SheetDescription>
           </SheetHeader>
           <div className="h-[min(62vh,520px)]">{list}</div>
@@ -314,7 +529,10 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      <Toaster position="bottom-center" />
+      <SaveReportDialog draft={saveDraft} onOpenChange={(o) => !o && setSaveDraft(null)} onSave={doSave} />
+      <ReportsSheet open={reportsOpen} onOpenChange={setReportsOpen} onOpen={openReport} />
+
+      <Toaster position="bottom-center" theme={theme} />
     </div>
   )
 }

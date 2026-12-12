@@ -1,25 +1,23 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource/noto-serif-tc/500.css";
-@import "@fontsource/noto-serif-tc/700.css";
+/* 只有四柱的天干地支字形使用襯線體（600），其餘介面一律無襯線 */
+@import "@fontsource/noto-serif-tc/600.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: 'Noto Serif TC', 'Songti TC', serif;
-    --font-serif: 'Noto Serif TC', 'Songti TC', serif;
-    --color-paper: var(--paper);
-    --color-ink: var(--ink);
-    --color-cinnabar: var(--cinnabar);
-    --color-jade: var(--jade);
-    --color-indigo-ink: var(--indigo-ink);
-    --color-wx-wood: #3f8a5a;
-    --color-wx-fire: #c4502f;
-    --color-wx-earth: #c29a2c;
-    --color-wx-metal: #b8729c;
-    --color-wx-water: #285a96;
-    --font-sans: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+    --font-glyph: var(--glyph-font);
+    --color-wx-wood: var(--wx-wood);
+    --color-wx-fire: var(--wx-fire);
+    --color-wx-earth: var(--wx-earth);
+    --color-wx-metal: var(--wx-metal);
+    --color-wx-water: var(--wx-water);
+    --color-faint: var(--faint);
+    --color-track: var(--track);
+    --color-day: var(--day-bg);
+    --color-day-border: var(--day-border);
+    --font-sans: 'Inter', 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -60,98 +58,123 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* ───────────── Light：Scheme 1 冷白極簡（預設） ───────────── */
 :root {
-    --paper: oklch(0.972 0.012 85);
-    --ink: oklch(0.24 0.01 60);
-    --cinnabar: oklch(0.55 0.13 32);
-    --jade: oklch(0.52 0.06 160);
-    /* 流月節奏條「和諧」端：與朱紅通過色盲分離檢查（protan ΔE 12.7） */
-    --indigo-ink: oklch(0.5 0.11 230);
-    --background: oklch(0.972 0.012 85);
-    --foreground: oklch(0.24 0.01 60);
-    --card: oklch(0.987 0.008 85);
-    --card-foreground: oklch(0.24 0.01 60);
-    --popover: oklch(0.987 0.008 85);
-    --popover-foreground: oklch(0.24 0.01 60);
-    --primary: oklch(0.27 0.01 60);
-    --primary-foreground: oklch(0.975 0.01 85);
-    --secondary: oklch(0.935 0.015 80);
-    --secondary-foreground: oklch(0.27 0.01 60);
-    --muted: oklch(0.94 0.014 82);
-    --muted-foreground: oklch(0.5 0.015 65);
-    --accent: oklch(0.93 0.02 70);
-    --accent-foreground: oklch(0.27 0.01 60);
-    --destructive: oklch(0.55 0.15 30);
-    --border: oklch(0.88 0.018 78);
-    --input: oklch(0.86 0.018 78);
-    --ring: oklch(0.55 0.13 32);
-    --chart-1: oklch(0.55 0.13 32);
-    --chart-2: oklch(0.52 0.06 160);
-    --chart-3: oklch(0.45 0.04 240);
-    --chart-4: oklch(0.65 0.08 80);
-    --chart-5: oklch(0.35 0.01 60);
-    --radius: 0.375rem;
-    --sidebar: oklch(0.955 0.014 83);
-    --sidebar-foreground: oklch(0.24 0.01 60);
-    --sidebar-primary: oklch(0.27 0.01 60);
-    --sidebar-primary-foreground: oklch(0.975 0.01 85);
-    --sidebar-accent: oklch(0.93 0.02 70);
-    --sidebar-accent-foreground: oklch(0.27 0.01 60);
-    --sidebar-border: oklch(0.88 0.018 78);
-    --sidebar-ring: oklch(0.55 0.13 32);
+    color-scheme: light;
+    --glyph-font: "Noto Serif TC", "Noto Serif CJK TC", "Source Han Serif TC", serif;
+    --glyph-weight: 600;
+
+    /* 五行墨色：只用在字形、6px 圓點、6px 細條與小圖表區段 */
+    --wx-wood: #1F7A53;
+    --wx-fire: #C24136;
+    --wx-earth: #A16207;
+    --wx-metal: #526071;
+    --wx-water: #1D5FA8;
+
+    --faint: #9CA3AF;
+    --track: #F1F2F4;
+    --day-bg: #F9FAFB;
+    --day-border: #CBD0D6;
+
+    --background: #FFFFFF;
+    --foreground: #111827;
+    --card: #FFFFFF;
+    --card-foreground: #111827;
+    --popover: #FFFFFF;
+    --popover-foreground: #111827;
+    --primary: #18181B;
+    --primary-foreground: #FFFFFF;
+    --secondary: #F3F4F6;
+    --secondary-foreground: #111827;
+    --muted: #F3F4F6;
+    --muted-foreground: #6B7280;
+    --accent: #F3F4F6;
+    --accent-foreground: #111827;
+    --destructive: #B42318;
+    --border: #E5E7EB;
+    --input: #E5E7EB;
+    --ring: #9CA3AF;
+    --chart-1: #18181B;
+    --chart-2: #6B7280;
+    --chart-3: #9CA3AF;
+    --chart-4: #CBD0D6;
+    --chart-5: #E5E7EB;
+    --radius: 0.5rem;
+    --sidebar: #F8F9FA;
+    --sidebar-foreground: #111827;
+    --sidebar-primary: #18181B;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #FFFFFF;
+    --sidebar-accent-foreground: #111827;
+    --sidebar-border: #E5E7EB;
+    --sidebar-ring: #9CA3AF;
 }
 
+/* ───────────── Dark：Scheme 3 沉靜深灰 ───────────── */
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    color-scheme: dark;
+    --wx-wood: #5CB88A;
+    --wx-fire: #E07368;
+    --wx-earth: #D9A44B;
+    --wx-metal: #A8B2BF;
+    --wx-water: #6CA4DC;
+
+    --faint: #5F6570;
+    --track: #24262C;
+    --day-bg: #1C1D22;
+    --day-border: #363943;
+
+    --background: #111214;
+    --foreground: #ECEEF2;
+    --card: #18191D;
+    --card-foreground: #ECEEF2;
+    --popover: #18191D;
+    --popover-foreground: #ECEEF2;
+    --primary: #EAECEF;
+    --primary-foreground: #111214;
+    --secondary: #1E2025;
+    --secondary-foreground: #ECEEF2;
+    --muted: #1E2025;
+    --muted-foreground: #8E94A0;
+    --accent: #1E2025;
+    --accent-foreground: #ECEEF2;
+    --destructive: #E07368;
+    --border: #26282E;
+    --input: #2E3036;
+    --ring: #5F6570;
+    --chart-1: #EAECEF;
+    --chart-2: #8E94A0;
+    --chart-3: #5F6570;
+    --chart-4: #363943;
+    --chart-5: #26282E;
+    --sidebar: #0D0E10;
+    --sidebar-foreground: #ECEEF2;
+    --sidebar-primary: #EAECEF;
+    --sidebar-primary-foreground: #111214;
+    --sidebar-accent: #18191D;
+    --sidebar-accent-foreground: #ECEEF2;
+    --sidebar-border: #26282E;
+    --sidebar-ring: #5F6570;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
-    }
-  html {
-    @apply font-sans;
-    }
-}
-@layer base {
-  body {
-    font-feature-settings: "palt" 0;
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3, h4 { font-family: var(--font-serif); letter-spacing: 0.02em; }
+  html {
+    @apply font-sans;
+  }
+  h1, h2, h3, h4 { letter-spacing: 0.02em; }
 }
-.font-serif-tc { font-family: var(--font-serif); }
+
+/* 四柱天干地支字形：Noto Serif TC 600 */
+.glyph {
+  font-family: var(--glyph-font);
+  font-weight: var(--glyph-weight);
+  font-feature-settings: normal;
+}
 .tabular { font-variant-numeric: tabular-nums; }

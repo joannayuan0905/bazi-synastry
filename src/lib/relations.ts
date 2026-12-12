@@ -52,13 +52,18 @@ export interface Relation {
 export const pairIn = <T extends [string, string, ...unknown[]]>(list: T[], a: string, b: string) =>
   list.find(([x, y]) => (x === a && y === b) || (x === b && y === a))
 
-/** 兩個天干之間的關係（五合／相沖） */
+/**
+ * 兩個天干之間的關係（五合／相沖），label 依 a、b 順序書寫（與地支一致）。
+ * 先前固定寫成表內順序（如一律「丙壬沖」），當 a 方為壬、b 方為丙時，
+ * 字序會和「位置」欄（a 方柱位 × b 方柱位）對不上，看起來像柱位標錯。
+ */
 export function stemRelations(a: string, b: string): Relation[] {
   const out: Relation[] = []
+  const gg = `${a}${b}`
   const combo = pairIn(STEM_COMBOS, a, b)
-  if (combo) out.push({ type: 'stemCombo', label: `${combo[0]}${combo[1]}合化${combo[2]}`, tone: 'harmony', element: combo[2] })
+  if (combo) out.push({ type: 'stemCombo', label: `${gg}合化${combo[2]}`, tone: 'harmony', element: combo[2] })
   const clash = pairIn(STEM_CLASHES, a, b)
-  if (clash) out.push({ type: 'stemClash', label: `${clash[0]}${clash[1]}沖`, tone: 'tension' })
+  if (clash) out.push({ type: 'stemClash', label: `${gg}沖`, tone: 'tension' })
   return out
 }
 
