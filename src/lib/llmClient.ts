@@ -2,7 +2,7 @@
  * 瀏覽器直連 LLM：fetch + ReadableStream 串流，統一解析 OpenAI 相容（OpenRouter、Ollama）、Gemini、Anthropic 三種 SSE。
  * 只有收到結束訊號（[DONE]／finishReason／message_stop）才算完整；錯誤一律轉成台灣繁中的 LlmError。
  */
-import { PROVIDERS, configIssue, normalizeBaseUrl, type AiConfig, type WireFormat } from './llmConfig'
+import { PROVIDERS, configIssue, normalizeBaseUrl, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
 
 export interface ChatRequest {
   system: string
@@ -19,7 +19,7 @@ export const ERROR_TEXT: Record<LlmErrorKind, string> = {
   endpoint: '找不到端點或模型，請確認 Base URL 與模型 ID',
   'bad-request': '請求被拒絕，請確認模型 ID 是否正確、是否支援串流',
   server: 'AI 服務暫時異常，請稍後再試',
-  network: '瀏覽器無法直連此端點（常見於 CORS 限制或網路中斷）；若使用 Anthropic 建議改用 OpenRouter，或直接使用一鍵複製 Prompt',
+  network: '無法連線到 AI 服務（常見於網路中斷或端點不允許瀏覽器直連），請檢查網路後重試，或直接使用一鍵複製 Prompt',
   timeout: '等候回應逾時（30 秒沒有收到內容），請檢查網路或換個模型再試',
   incomplete: '連線中斷，回應不完整，未儲存快取',
   empty: '模型沒有回傳任何內容，請換個模型再試',
@@ -27,13 +27,22 @@ export const ERROR_TEXT: Record<LlmErrorKind, string> = {
   aborted: '生成已中斷，未儲存快取',
 }
 
+/** fetch 失敗（斷網／CORS）時依 provider 給建議：只有 Anthropic 提改用 OpenRouter */
+export function networkText(provider: ProviderId): string {
+  if (provider === 'anthropic')
+    return '瀏覽器無法直連 Anthropic（常見於 CORS 限制或網路中斷）；直連需 anthropic-dangerous-direct-browser-access 標頭（已自動附上），若仍被阻擋建議改用 OpenRouter，或直接使用一鍵複製 Prompt'
+  if (provider === 'custom')
+    return '無法連線到自訂端點（常見於網路中斷、端點未啟動或未開放 CORS）；請確認 Base URL 可連線，本機 Ollama 需設定 OLLAMA_ORIGINS=*，或直接使用一鍵複製 Prompt'
+  return `無法連線到 ${PROVIDERS[provider].label}（常見於網路中斷，或公司網路、瀏覽器擴充阻擋），請檢查網路後重試，或直接使用一鍵複製 Prompt`
+}
+
 export class LlmError extends Error {
   readonly kind: LlmErrorKind
   readonly status?: number
   /** 服務端回的原因（已遮蔽 Key），可顯示在小字 */
   readonly detail?: string
-  constructor(kind: LlmErrorKind, opts: { status?: number; detail?: string } = {}) {
-    super(ERROR_TEXT[kind])
+  constructor(kind: LlmErrorKind, opts: { status?: number; detail?: string; message?: string } = {}) {
+    super(opts.message ?? ERROR_TEXT[kind])
     this.name = 'LlmError'
     this.kind = kind
     this.status = opts.status
@@ -312,7 +321,7 @@ export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOp
     if (opts.signal?.aborted) throw new LlmError('aborted')
     if (timedOut) throw new LlmError('timeout')
     if (e instanceof LlmError) throw e
-    throw new LlmError('network')
+    throw new LlmError('network', { message: networkText(cfg.provider) })
   } finally {
     clearTimeout(timer)
     opts.signal?.removeEventListener('abort', onAbort)
@@ -335,7 +344,7 @@ export async function testConnection(cfg: AiConfig, opts: { fetchImpl?: typeof f
   } catch (e) {
     if (ctrl.signal.aborted) throw new LlmError('timeout', { detail: '10 秒內沒有回應' })
     if (e instanceof LlmError) throw e
-    throw new LlmError('network')
+    throw new LlmError('network', { message: networkText(cfg.provider) })
   } finally {
     clearTimeout(timer)
   }
@@ -343,20 +352,16 @@ export async function testConnection(cfg: AiConfig, opts: { fetchImpl?: typeof f
 
 /* ───────────── in-flight lock ───────────── */
 
-export const REGENERATE_THROTTLE_MS = 1000
-
 /**
- * 每張 AI 卡片一個：同時只允許一個請求，結束後 1 秒內不能再發（防連點）。
+ * 每張 AI 卡片一個：同時只允許一個請求（防連點）；結束後可立即再發。
  * 每次 begin 產生新的 AbortController 與遞增 id；寫入畫面或快取前用 isCurrent(id) 確認沒被取代。
  */
-export function createRequestGate(throttleMs = REGENERATE_THROTTLE_MS, now = () => Date.now()) {
+export function createRequestGate() {
   let seq = 0
   let active: { id: number; ctrl: AbortController } | null = null
-  let lastStart = -Infinity
   return {
     begin(): { id: number; signal: AbortSignal } | null {
-      if (active || now() - lastStart < throttleMs) return null
-      lastStart = now()
+      if (active) return null
       active = { id: ++seq, ctrl: new AbortController() }
       return { id: active.id, signal: active.ctrl.signal }
     },

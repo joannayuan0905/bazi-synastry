@@ -10,12 +10,13 @@ import {
   createSseParser,
   interpretEvent,
   kindForStatus,
+  networkText,
   redact,
   streamChat,
   testConnection,
   type SseEvent,
 } from '../src/lib/llmClient'
-import { defaultConfig, type AiConfig, type ProviderId } from '../src/lib/llmConfig'
+import { PROVIDERS, defaultConfig, type AiConfig, type ProviderId } from '../src/lib/llmConfig'
 
 const KEY = 'sk-test-secret-999'
 const cfg = (provider: ProviderId, over: Partial<AiConfig> = {}): AiConfig => ({ ...defaultConfig(provider), apiKey: KEY, ...over })
@@ -217,7 +218,7 @@ describe('錯誤分類與台灣繁中引導（D-2）', () => {
   it('文案符合規格', () => {
     expect(ERROR_TEXT.auth).toBe('API Key 無效或權限不足，請檢查後重試')
     expect(ERROR_TEXT.rate).toBe('已達 API 頻率或額度上限，請稍後再試或更換模型')
-    expect(ERROR_TEXT.network).toBe('瀏覽器無法直連此端點（常見於 CORS 限制或網路中斷）；若使用 Anthropic 建議改用 OpenRouter，或直接使用一鍵複製 Prompt')
+    expect(ERROR_TEXT.network).not.toContain('Anthropic')
   })
   for (const [status, kind] of [
     [401, 'auth'],
@@ -235,11 +236,39 @@ describe('錯誤分類與台灣繁中引導（D-2）', () => {
       expect(err.detail).toBe('Incorrect API key provided: ***')
       expect(`${err.message}${err.detail}`).not.toContain(KEY)
     })
-  it('fetch 拋 TypeError（CORS／斷網）→ network', async () => {
+  describe('fetch 拋 TypeError（CORS／斷網）→ network，訊息依 provider 區分', () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError('Failed to fetch')
     }) as unknown as typeof fetch
-    await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'network', message: ERROR_TEXT.network })
+    const anthropicOnly = /Anthropic|改用 OpenRouter|anthropic-dangerous-direct-browser-access/
+    it('Anthropic：CORS 說明含直連標頭名稱、建議改用 OpenRouter', async () => {
+      for (const p of [streamChat(cfg('anthropic'), REQ, { fetchImpl }), testConnection(cfg('anthropic'), { fetchImpl })]) {
+        const err = (await p.catch((e) => e)) as LlmError
+        expect(err).toMatchObject({ kind: 'network', message: networkText('anthropic') })
+        expect(err.message).toContain('anthropic-dangerous-direct-browser-access')
+        expect(err.message).toContain('改用 OpenRouter')
+      }
+    })
+    for (const id of ['gemini', 'openrouter', 'openai'] as const)
+      it(`${id}：一般網路提示，不出現 Anthropic 專屬建議（串流與測試連線一致）`, async () => {
+        for (const p of [streamChat(cfg(id), REQ, { fetchImpl }), testConnection(cfg(id), { fetchImpl })]) {
+          const err = (await p.catch((e) => e)) as LlmError
+          expect(err).toMatchObject({ kind: 'network', message: networkText(id) })
+          expect(err.message).toContain(PROVIDERS[id].label)
+          expect(err.message).toContain('網路')
+          expect(err.message).not.toMatch(anthropicOnly)
+        }
+      })
+    it('自訂端點：提示端點與 OLLAMA_ORIGINS，不出現 Anthropic 專屬建議', async () => {
+      const c = cfg('custom', { model: 'llama3.1' })
+      for (const p of [streamChat(c, REQ, { fetchImpl }), testConnection(c, { fetchImpl })]) {
+        const err = (await p.catch((e) => e)) as LlmError
+        expect(err).toMatchObject({ kind: 'network', message: networkText('custom') })
+        expect(err.message).toContain('OLLAMA_ORIGINS')
+        expect(err.message).toContain('Base URL')
+        expect(err.message).not.toMatch(anthropicOnly)
+      }
+    })
   })
   it('串流讀到一半斷網 → network', async () => {
     const { fetchImpl, fail } = mockFetch([openaiChunk('一')], { hold: true })
@@ -306,29 +335,23 @@ describe('測試連線', () => {
   })
 })
 
-describe('in-flight lock 與 1 秒節流（D-3）', () => {
-  it('進行中不能再開；結束後 1 秒內也不能；過了 1 秒才可以', () => {
-    let t = 0
-    const g = createRequestGate(1000, () => t)
+describe('in-flight lock（D-3）', () => {
+  it('進行中不能再開；結束後可立即再開', () => {
+    const g = createRequestGate()
     const a = g.begin()
     expect(a).not.toBeNull()
     expect(g.busy).toBe(true)
     for (let i = 0; i < 4; i++) expect(g.begin()).toBeNull()
     g.end(a!.id)
-    t = 500
-    expect(g.begin()).toBeNull()
-    t = 1000
     const b = g.begin()
     expect(b!.id).toBe(a!.id + 1)
   })
   it('abort：中止 signal、釋放鎖，舊 id 不再是目前請求', () => {
-    let t = 0
-    const g = createRequestGate(0, () => t)
+    const g = createRequestGate()
     const a = g.begin()!
     g.abort()
     expect(a.signal.aborted).toBe(true)
     expect(g.isCurrent(a.id)).toBe(false)
-    t = 1
     const b = g.begin()!
     expect(g.isCurrent(b.id)).toBe(true)
     g.end(a.id)

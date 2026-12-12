@@ -53,7 +53,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     baseUrl: 'https://api.anthropic.com',
     models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-sonnet-4-20250514', 'claude-opus-4-20250514'],
     keyRequired: true,
-    note: '瀏覽器直連需官方標頭，部分公司網路或瀏覽器擴充仍可能阻擋。若直連遇 CORS 阻擋，建議改選 OpenRouter，或使用一鍵複製 Prompt 貼到 Claude 網頁版。',
+    note: '瀏覽器直連需官方標頭 anthropic-dangerous-direct-browser-access（本站已自動附上），部分公司網路或瀏覽器擴充仍可能阻擋。若直連遇 CORS 阻擋，建議改選 OpenRouter，或使用一鍵複製 Prompt 貼到 Claude 網頁版。',
   },
   custom: {
     id: 'custom',

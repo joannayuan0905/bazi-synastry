@@ -1,11 +1,11 @@
 /**
  * LLM_SPEC §4.4、§6 H-1／R-1／D-3：IndexedDB 快取 key 穩定性、只寫完整結果、清除本盤快取；
- * 卡片狀態機：快取秒出、停止／錯誤不寫快取、連點只發 1 次、切換對象不串字。
+ * 卡片狀態機：快取秒出、停止／錯誤不寫快取、連點只發 1 次、停止 400ms 冷卻、完成後可立即重新生成、切換對象不串字。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computeChart, type BirthInput } from '../src/lib/bazi'
-import { createReadingController, type ReadingTarget } from '../src/lib/aiReading'
-import { LlmError, createRequestGate, type StreamOptions, type StreamResult } from '../src/lib/llmClient'
+import { STOP_COOLDOWN_MS, createReadingController, type ReadingTarget } from '../src/lib/aiReading'
+import { LlmError, type StreamOptions, type StreamResult } from '../src/lib/llmClient'
 import { chartFingerprint, createReadingCache, memoryBackend, readingKey, readingScope, stableHash, type CacheBackend, type CachedReading } from '../src/lib/llmCache'
 import { defaultConfig, type AiConfig } from '../src/lib/llmConfig'
 import { PROMPT_VERSION, pairRequest, singleRequest } from '../src/lib/prompt'
@@ -151,7 +151,7 @@ function setup() {
   const { stream, calls } = fakeStream()
   let t = 0
   const clock = { advance: (ms: number) => (t += ms) }
-  const ctrl = createReadingController({ cache, stream: stream as never, gate: createRequestGate(1000, () => t), now: () => 5000 + t })
+  const ctrl = createReadingController({ cache, stream: stream as never, now: () => 5000 + t })
   return { ctrl, cache, backend, stream, calls, clock }
 }
 
@@ -187,12 +187,50 @@ describe('卡片狀態機', () => {
     expect(sent).toEqual([true, false, false, false, false])
     expect(stream).toHaveBeenCalledTimes(1)
   })
+  it('雙擊／鍵盤重複觸發：生成後 400ms 內的停止一律忽略，請求照常完成', async () => {
+    const { ctrl, cache, calls, clock, stream } = setup()
+    ctrl.setTarget(target('K'))
+    await flush()
+    expect(ctrl.generate()).toBe(true)
+    ctrl.stop()
+    ctrl.generate()
+    ctrl.stop()
+    clock.advance(STOP_COOLDOWN_MS - 1)
+    ctrl.stop()
+    expect(calls[0].opts.signal?.aborted).toBe(false)
+    expect(ctrl.getState()).toMatchObject({ phase: 'streaming' })
+    expect(ctrl.getState().stopReady).toBeFalsy()
+    expect(stream).toHaveBeenCalledTimes(1)
+    calls[0].resolve({ text: '完整' })
+    await flush()
+    expect(ctrl.getState()).toMatchObject({ phase: 'done', text: '完整' })
+    expect((await cache.get('K'))?.text).toBe('完整')
+  })
+  it('400ms 後刻意停止：立即中止；冷卻結束時停止鈕轉為可按', async () => {
+    vi.useFakeTimers()
+    try {
+      const { ctrl, calls, clock } = setup()
+      ctrl.setTarget(target('K'))
+      await vi.runAllTimersAsync()
+      ctrl.generate()
+      expect(ctrl.getState().stopReady).toBeFalsy()
+      vi.advanceTimersByTime(STOP_COOLDOWN_MS)
+      clock.advance(STOP_COOLDOWN_MS)
+      expect(ctrl.getState()).toMatchObject({ phase: 'streaming', stopReady: true })
+      ctrl.stop()
+      expect(calls[0].opts.signal?.aborted).toBe(true)
+      expect(ctrl.getState().phase).toBe('stopped')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('停止生成：半截文字留在畫面、標示中斷、絕不寫快取；重整後讀不到殘文', async () => {
-    const { ctrl, cache, calls, backend } = setup()
+    const { ctrl, cache, calls, backend, clock } = setup()
     ctrl.setTarget(target('K'))
     await flush()
     ctrl.generate()
     calls[0].opts.onText?.('寫到 30%', '寫到 30%')
+    clock.advance(STOP_COOLDOWN_MS)
     ctrl.stop()
     expect(calls[0].opts.signal?.aborted).toBe(true)
     expect(ctrl.getState()).toMatchObject({ phase: 'stopped', text: '寫到 30%' })
@@ -205,7 +243,7 @@ describe('卡片狀態機', () => {
     expect(reload.getState()).toMatchObject({ phase: 'idle', text: '' })
   })
   it('錯誤（401／429／斷線）：顯示對應訊息、可重試、不寫快取', async () => {
-    const { ctrl, cache, calls, clock } = setup()
+    const { ctrl, cache, calls } = setup()
     ctrl.setTarget(target('K'))
     await flush()
     ctrl.generate()
@@ -214,22 +252,21 @@ describe('卡片狀態機', () => {
     expect(ctrl.getState()).toMatchObject({ phase: 'error', error: { kind: 'rate', message: '已達 API 頻率或額度上限，請稍後再試或更換模型' } })
     expect(await cache.get('K')).toBeNull()
     expect(ctrl.busy).toBe(false)
-    clock.advance(1000)
     expect(ctrl.generate()).toBe(true)
   })
-  it('重新生成 1 秒內不能連點；過了 1 秒可以，完成後覆蓋舊快取', async () => {
-    const { ctrl, cache, calls, clock } = setup()
+  it('完成後立即按重新生成：送出新請求，完成後覆蓋舊快取', async () => {
+    const { ctrl, cache, calls, stream } = setup()
     await cache.put(entry({ key: 'K', text: '舊' }))
     ctrl.setTarget(target('K'))
     await flush()
     expect(ctrl.getState().text).toBe('舊')
-    clock.advance(10_000)
     expect(ctrl.generate()).toBe(true)
     calls[0].resolve({ text: '新一版' })
     await flush()
-    expect(ctrl.generate()).toBe(false)
-    clock.advance(1000)
+    expect(ctrl.getState().phase).toBe('done')
     expect(ctrl.generate()).toBe(true)
+    expect(ctrl.generate()).toBe(false)
+    expect(stream).toHaveBeenCalledTimes(2)
     calls[1].resolve({ text: '再一版' })
     await flush()
     expect((await cache.get('K'))?.text).toBe('再一版')
@@ -252,13 +289,12 @@ describe('卡片狀態機', () => {
     expect(await cache.get('A')).toBeNull()
   })
   it('切換後立刻在新對象生成：只寫新對象的 key', async () => {
-    const { ctrl, cache, calls, clock } = setup()
+    const { ctrl, cache, calls } = setup()
     ctrl.setTarget(target('A'))
     await flush()
     ctrl.generate()
     ctrl.setTarget(target('B'))
     await flush()
-    clock.advance(1000)
     expect(ctrl.generate()).toBe(true)
     calls[1].resolve({ text: 'B 的解讀' })
     calls[0].resolve({ text: 'A 的解讀' })

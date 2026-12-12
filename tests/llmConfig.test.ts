@@ -50,6 +50,7 @@ describe('5 種 Provider', () => {
     expect(PROVIDERS.anthropic.note).toContain('CORS')
     expect(PROVIDERS.anthropic.note).toContain('OpenRouter')
     expect(PROVIDERS.anthropic.note).toContain('一鍵複製 Prompt')
+    expect(PROVIDERS.anthropic.note).toContain('anthropic-dangerous-direct-browser-access')
     expect(PROVIDERS.custom.note).toContain('OLLAMA_ORIGINS=*')
   })
   it('只有自訂端點的 Key 是選填', () => {

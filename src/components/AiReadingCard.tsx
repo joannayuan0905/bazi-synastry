@@ -44,7 +44,7 @@ function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
   if (s.phase === 'stopped' || s.phase === 'error')
     return (
       <div role="alert" data-testid="ai-error" className="space-y-1 border-l-2 border-foreground/60 pl-3 text-sm">
-        <p className="font-medium">{s.phase === 'stopped' ? '生成已中斷，未儲存快取' : s.error?.message}</p>
+        <p className="font-medium wrap-break-word">{s.phase === 'stopped' ? '生成已中斷，未儲存快取' : s.error?.message}</p>
         {s.error?.detail && <p className="text-xs break-all text-muted-foreground">服務回應：{s.error.detail}</p>}
         <Button size="sm" variant="outline" className="mt-1 gap-1" onClick={onRetry}>
           <RefreshCw className="size-3.5" />
@@ -120,7 +120,7 @@ export function AiReadingCard({
               </Button>
             </>
           ) : streaming ? (
-            <Button variant="outline" data-testid="ai-stop" className="gap-1.5" onClick={() => ctrl.stop()}>
+            <Button variant="outline" data-testid="ai-stop" className="gap-1.5" disabled={!state.stopReady} onClick={() => ctrl.stop()}>
               <Square className="size-3.5 fill-current" />
               停止生成
             </Button>

@@ -3,6 +3,7 @@
  * - 換對象／換視角／換模型：setTarget 立即中止舊請求，畫面清空後再讀快取
  * - 串流文字與快取寫入前，雙重確認 requestId 仍是目前請求、cacheKey 仍是目前對象
  * - 只有完整生成（streamChat resolve）才寫快取；停止、錯誤只留在畫面
+ * - 停止鈕與生成鈕同位置：開始後 STOP_COOLDOWN_MS 內的停止一律忽略，避免雙擊把剛送出的請求取消
  */
 import { LlmError, createRequestGate, streamChat, type LlmErrorKind, type RequestGate } from './llmClient'
 import { readingCache, type CachedReading, type ReadingCache } from './llmCache'
@@ -22,6 +23,8 @@ export interface ReadingState {
   phase: ReadingPhase
   key: string | null
   text: string
+  /** 串流中且已過停止冷卻期 */
+  stopReady?: boolean
   meta?: { provider: ProviderId; model: string; createdAt: number; fromCache: boolean }
   error?: { kind: LlmErrorKind; message: string; detail?: string }
 }
@@ -33,6 +36,8 @@ export interface ControllerDeps {
   now?: () => number
 }
 
+export const STOP_COOLDOWN_MS = 400
+
 const IDLE: ReadingState = { phase: 'idle', key: null, text: '' }
 
 export function createReadingController(deps: ControllerDeps = {}) {
@@ -42,6 +47,7 @@ export function createReadingController(deps: ControllerDeps = {}) {
   const now = deps.now ?? (() => Date.now())
   let target: ReadingTarget | null = null
   let state: ReadingState = IDLE
+  let startedAt = 0
   const listeners = new Set<() => void>()
   const set = (s: ReadingState) => {
     state = s
@@ -81,14 +87,18 @@ export function createReadingController(deps: ControllerDeps = {}) {
       })
     },
 
-    /** 回傳是否真的發出請求（進行中或 1 秒內連點都不會） */
+    /** 回傳是否真的發出請求（進行中不會） */
     generate(): boolean {
       const t = target
       if (!t) return false
       const g = gate.begin()
       if (!g) return false
       const current = () => gate.isCurrent(g.id) && isTarget(t.key)
-      set({ phase: 'streaming', key: t.key, text: '', meta: { provider: t.config.provider, model: t.config.model, createdAt: now(), fromCache: false } })
+      startedAt = now()
+      set({ phase: 'streaming', key: t.key, text: '', meta: { provider: t.config.provider, model: t.config.model, createdAt: startedAt, fromCache: false } })
+      setTimeout(() => {
+        if (current()) set({ ...state, stopReady: true })
+      }, STOP_COOLDOWN_MS)
       void stream(t.config, t.request, {
         signal: g.signal,
         onText: (full) => {
@@ -112,9 +122,9 @@ export function createReadingController(deps: ControllerDeps = {}) {
       return true
     },
 
-    /** 停止生成：半截文字留在畫面、標示未儲存 */
+    /** 停止生成：半截文字留在畫面、標示未儲存；冷卻期內忽略 */
     stop() {
-      if (!gate.busy) return
+      if (!gate.busy || now() - startedAt < STOP_COOLDOWN_MS) return
       gate.abort()
       set({ ...state, phase: 'stopped' })
     },

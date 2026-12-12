@@ -79,7 +79,7 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
             </label>
           ))}
         </RadioGroup>
-        <p className="border-l-2 border-faint pl-3 text-xs leading-relaxed text-muted-foreground">{info.note}</p>
+        <p className="border-l-2 border-faint pl-3 text-xs leading-relaxed wrap-break-word text-muted-foreground">{info.note}</p>
       </fieldset>
 
       {draft.provider === 'custom' && (
