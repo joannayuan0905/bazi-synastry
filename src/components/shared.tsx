@@ -161,13 +161,13 @@ export function PillarTable({ chart }: { chart: Chart }) {
           <tr className="border-b border-divider">
             <th className={cn(rowLabel, 'align-top')}>藏干</th>
             {cols.map((p, i) => (
-              <td key={i} data-testid="hidden-stems" className="py-2.5 align-top text-sm leading-relaxed">
+              <td key={i} data-testid="hidden-stems" className="px-1 py-2.5 align-top text-sm leading-snug">
                 {p ? (
-                  <div className="flex flex-col items-center justify-start gap-1">
+                  <div className="flex flex-col items-center justify-start gap-1.5">
                     {p.hiddenGan.map((g, j) => (
-                      <div key={j} className="flex items-start gap-1">
-                        <GanZhi gz={g} />
-                        <TenGodTag label={p.hiddenTenGod[j]} wx={GAN_WUXING[g]} className="text-xs font-normal" />
+                      <div key={j} className="inline-flex items-baseline justify-center gap-1 whitespace-nowrap">
+                        <GanZhi gz={g} className="shrink-0 leading-none" />
+                        <TenGodTag label={p.hiddenTenGod[j]} wx={GAN_WUXING[g]} className="text-xs font-normal whitespace-nowrap leading-none" />
                       </div>
                     ))}
                   </div>

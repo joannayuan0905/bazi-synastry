@@ -204,7 +204,7 @@ describe('AC-07 (4)：四柱表 5 列直接可見', () => {
     for (const row of ['十神', '天干', '地支', '藏干', '納音']) expect(h).toContain(`>${row}</th>`)
     expect(h).not.toContain('<details')
     expect(h).toMatch(/data-testid="hidden-stems" class="[^"]*align-top/)
-    expect(h).toMatch(/flex items-start gap-1/)
+    expect(h).toMatch(/inline-flex items-baseline justify-center gap-1 whitespace-nowrap/)
   })
 })
 
