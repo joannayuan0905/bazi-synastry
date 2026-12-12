@@ -61,7 +61,7 @@ export function stemRelations(a: string, b: string): Relation[] {
   const out: Relation[] = []
   const gg = `${a}${b}`
   const combo = pairIn(STEM_COMBOS, a, b)
-  // 只寫「甲己合」：合化成不成立要看月令，這版不判
+  // 只寫「甲己合」：五合後成不成化要看月令，這版不判
   if (combo) out.push({ type: 'stemCombo', label: `${gg}合`, tone: 'harmony', element: combo[2] })
   const clash = pairIn(STEM_CLASHES, a, b)
   if (clash) out.push({ type: 'stemClash', label: `${gg}沖`, tone: 'tension' })

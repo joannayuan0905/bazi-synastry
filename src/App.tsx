@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Download, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, Upload, UserRound, Users, X } from 'lucide-react'
+import { Bookmark, Download, GripVertical, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, Upload, UserRound, Users, X } from 'lucide-react'
+import {
+  DndContext,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -25,14 +38,17 @@ import {
   loadPeople,
   mergeImport,
   mergePeople,
+  movePerson,
   parseImport,
   savePeople,
   setSelf,
   toBirthInput,
+  upsertPerson,
   type Person,
   type StorageKind,
   type Tag,
 } from '@/lib/people'
+import { defaultLens, type LensId } from '@/lib/relationshipLens'
 import { createReport, defaultReportName, groupSummary, pairSummary, putReport, recomputeReport, type SavedReport } from '@/lib/reports'
 import { LIUNIAN_DEFAULT_YEAR } from '@/lib/rules'
 import { buildBlindUrl, buildShareUrl, modeFor, parseBlindHash, parseShareHash, type ViewMode } from '@/lib/share'
@@ -111,6 +127,43 @@ export default function App() {
   )
 }
 
+/**
+ * 側欄人物列：只有按住左側把手才能拖（滑鼠、鍵盤 Space＋↑↓、手機長按 250ms），點列的其他地方維持勾選。
+ * 拖曳中被拖的列 60% 不透明，並在新位置畫一條 2px 前景色插入線。
+ */
+function SortablePersonRow({ id, name, draggable, className, children }: { id: string; name: string; draggable: boolean; className: string; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !draggable })
+  return (
+    <li
+      ref={setNodeRef}
+      data-testid="sidebar-person"
+      data-person-id={id}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        className,
+        'relative',
+        isDragging && 'z-10 opacity-60 before:absolute before:inset-x-1 before:-top-[3px] before:h-0.5 before:rounded-full before:bg-foreground',
+      )}
+    >
+      {draggable && (
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          data-testid="drag-handle"
+          {...attributes}
+          {...listeners}
+          aria-label={`拖曳排序 ${name}`}
+          title="按住拖曳排序"
+          className="-mr-1.5 -ml-1.5 flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-faint hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing"
+        >
+          <GripVertical className="size-3.5" />
+        </button>
+      )}
+      {children}
+    </li>
+  )
+}
+
 function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () => void }) {
   const [people, setPeople] = useState<Person[]>([])
   const [selected, setSelected] = useState<string[]>([])
@@ -128,7 +181,13 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const [qrOpen, setQrOpen] = useState(false)
   const [reportsOpen, setReportsOpen] = useState(false)
   const [saveDraft, setSaveDraft] = useState<SaveDraft | null>(null)
+  const [lensPick, setLensPick] = useState<{ key: string; lens: LensId } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
 
   const enterTemp = useCallback((t: TempView) => {
     setTemp(t)
@@ -197,10 +256,27 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   }, [refs, temp, people])
 
   const pair = useMemo(() => (refs.length === 2 ? analyzePair(refs[0], refs[1]) : null), [refs])
+  // 關係視角：換了一組人就回到預設（依對方標籤）；切換只換解讀層，pair 不重算
+  const pairKey = `${temp ? 'temp:' : ''}${refs.map((r) => r.id).join('|')}`
+  const lens: LensId =
+    lensPick && lensPick.key === pairKey ? lensPick.lens : viewPeople.length === 2 ? defaultLens(viewPeople[0], viewPeople[1]) : 'partner'
   const group = useMemo(() => (refs.length >= 3 ? analyzeGroup(refs) : null), [refs])
   const mode = modeFor(refs.length, pairTab === 'liunian')
 
   const visible = useMemo(() => filterPeople(people, query, tagFilter), [people, query, tagFilter])
+  const filtering = query.trim() !== '' || tagFilter.length > 0
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) setPeople((l) => movePerson(l, String(active.id), String(over.id)))
+  }
+  const nameOf = (id: string | number) => people.find((p) => p.id === id)?.name ?? ''
+  const posOf = (id: string | number) => people.findIndex((p) => p.id === id) + 1
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `已拿起 ${nameOf(active.id)}，目前在第 ${posOf(active.id)} 位。`,
+    onDragOver: ({ over }) => (over ? `已移到第 ${posOf(over.id)} 位` : '不在清單範圍內'),
+    onDragEnd: ({ active, over }) => (over ? `已放下 ${nameOf(active.id)}，在第 ${posOf(over.id)} 位` : `已放下 ${nameOf(active.id)}`),
+    onDragCancel: ({ active }) => `已取消拖曳，${nameOf(active.id)} 回到原位`,
+  }
   const tagOptions = useMemo(() => allTags(people), [people])
 
   const share = async () => {
@@ -272,7 +348,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   }
 
   const save = (p: Person) => {
-    setPeople((list) => (list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]))
+    setPeople((list) => upsertPerson(list, p))
     if (!editing) setSelected((s) => [...s, p.id])
     setDialogOpen(false)
     toast.success(editing ? '已更新' : '已新增')
@@ -363,13 +439,24 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
         </div>
       )}
 
-      <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto">
+      {filtering && visible.length > 0 && <p className="px-1 pb-1.5 text-[11px] text-muted-foreground">清除篩選後可拖曳排序</p>}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={onDragEnd}
+        accessibility={{ announcements, screenReaderInstructions: { draggable: '按空白鍵拿起，上下鍵移動，再按空白鍵放下；按 Esc 取消。' } }}
+      >
+      <SortableContext items={visible.map((p) => p.id)} strategy={verticalListSortingStrategy}>
+      <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto" aria-label="人物清單">
         {visible.map((p) => {
           const c = charts.get(p.id)
           const on = selected.includes(p.id)
           return (
-            <li
+            <SortablePersonRow
               key={p.id}
+              id={p.id}
+              name={p.name}
+              draggable={!filtering}
               className={cn(
                 'group flex items-center gap-3 rounded-lg border px-2.5 py-2 transition-colors',
                 on ? 'border-border bg-sidebar-accent' : 'border-transparent hover:bg-sidebar-accent/70',
@@ -416,7 +503,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
                   <Trash2 className="size-3.5" />
                 </Button>
               </div>
-            </li>
+            </SortablePersonRow>
           )
         })}
         {loaded && people.length === 0 && <li className="px-2 py-6 text-center text-sm text-muted-foreground">尚無人物，點「新增」開始。</li>}
@@ -429,6 +516,8 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
           </li>
         )}
       </ul>
+      </SortableContext>
+      </DndContext>
 
       <div className="mt-3 space-y-2 border-t pt-3">
         {hasSamples && (
@@ -495,7 +584,18 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
     main = <SingleView person={refs[0]} self={own && { isSelf: !!own.isSelf, onToggle: () => toggleSelf(own) }} />
   }
   else if (pair)
-    main = <PairView r={pair} tab={pairTab} onTabChange={setPairTab} year={year} onYearChange={setYear} onSaveReport={openSave} />
+    main = (
+      <PairView
+        r={pair}
+        lens={lens}
+        onLensChange={(l) => setLensPick({ key: pairKey, lens: l })}
+        tab={pairTab}
+        onTabChange={setPairTab}
+        year={year}
+        onYearChange={setYear}
+        onSaveReport={openSave}
+      />
+    )
   else if (group) main = <GroupView g={group} onSaveReport={openSave} />
 
   const banner = temp && (

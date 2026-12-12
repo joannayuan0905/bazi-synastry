@@ -5,22 +5,12 @@ import { GAN_WUXING, ZHI_WUXING } from '@/lib/bazi'
 import { explainFortune, type FortuneReading, type FortuneTone } from '@/lib/fortune'
 import { defaultSelection, reduceYun, selectionView } from '@/lib/yunSelection'
 import { cn } from '@/lib/utils'
-import { WX_COLOR } from './charts'
-import { Panel, SectionTitle, TenGodTag } from './shared'
+import { GanZhi, Panel, SectionTitle, TenGodTag } from './shared'
 
 const TONE_CLASS: Record<FortuneTone, string> = {
   favorable: 'font-semibold text-foreground',
   neutral: 'font-normal text-muted-foreground',
   pressure: 'font-semibold text-foreground underline decoration-1 underline-offset-4',
-}
-
-function InkGanZhi({ gz, className }: { gz: string; className?: string }) {
-  return (
-    <span className={cn('glyph', className)}>
-      <span style={{ color: WX_COLOR[GAN_WUXING[gz[0]]] }}>{gz[0]}</span>
-      <span style={{ color: WX_COLOR[ZHI_WUXING[gz[1]]] }}>{gz[1]}</span>
-    </span>
-  )
 }
 
 function FortuneCard({ title, sub, gz, r, testId }: { title: React.ReactNode; sub: string; gz: string; r: FortuneReading; testId: string }) {
@@ -33,7 +23,7 @@ function FortuneCard({ title, sub, gz, r, testId }: { title: React.ReactNode; su
         </span>
       </header>
       <p className="mt-0.5 text-xs text-muted-foreground">
-        {sub}・天干 <TenGodTag label={r.ganTenGod} wx={GAN_WUXING[gz[0]]} />・地支 <TenGodTag label={r.zhiTenGod} wx={ZHI_WUXING[gz[1]]} />
+        {sub}・天干 <TenGodTag label={r.ganTenGod} wx={GAN_WUXING[gz[0]]} className="font-medium" />・地支 <TenGodTag label={r.zhiTenGod} wx={ZHI_WUXING[gz[1]]} className="font-medium" />
       </p>
       <div className="mt-3 space-y-2 border-t border-divider pt-3 text-sm leading-relaxed">
         <p>{r.scene}</p>
@@ -107,16 +97,17 @@ export function YunPanel({ chart }: { chart: Chart }) {
                   onClick={() => dispatch({ type: 'selectDaYun', index: d.index })}
                   className={cn(
                     'w-[4.6rem] cursor-pointer rounded-sm border px-2 py-2.5 text-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                    on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
+                    on ? 'border-2 border-foreground bg-muted px-[7px] py-[9px]' : 'bg-card hover:bg-muted',
                     cur && !on && 'border-foreground/60',
-                    d.endYear < thisYear && !on && !cur && 'opacity-55',
                   )}
                 >
-                  <div className="glyph text-xl leading-tight">{d.ganZhi[0]}</div>
-                  <div className="glyph text-xl leading-tight">{d.ganZhi[1]}</div>
-                  <div className={cn('mt-1.5 text-[11px] tabular', on ? 'text-primary-foreground/70' : 'text-muted-foreground')}>{d.startAge} 歲</div>
-                  <div className={cn('text-[11px] tabular', on ? 'text-primary-foreground/70' : 'text-muted-foreground')}>{d.startYear}</div>
-                  <div className={cn('h-4 text-[10px] leading-4', on ? 'text-primary-foreground/80' : 'text-muted-foreground')}>{cur ? '目前' : ''}</div>
+                  <GanZhi gz={d.ganZhi[0]} className="block text-xl leading-tight" />
+                  <GanZhi gz={d.ganZhi[1]} className="block text-xl leading-tight" />
+                  <div data-testid="dayun-meta" className={cn(d.endYear < thisYear && !on && !cur && 'opacity-55')}>
+                    <div className={cn('mt-1.5 text-[11px] tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{d.startAge} 歲</div>
+                    <div className={cn('text-[11px] tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{d.startYear}</div>
+                    <div className={cn('h-4 text-[10px] leading-4', on || cur ? 'text-foreground' : 'text-muted-foreground')}>{cur ? '目前' : ''}</div>
+                  </div>
                 </button>
               </li>
             )
@@ -154,11 +145,11 @@ export function YunPanel({ chart }: { chart: Chart }) {
                     onClick={() => dispatch({ type: 'selectYear', year: l.year })}
                     className={cn(
                       'w-16 cursor-pointer rounded-sm border border-transparent py-1.5 text-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                      on ? 'border-border bg-muted' : 'hover:bg-muted/60',
+                      on ? 'border-foreground/60 bg-muted' : 'hover:bg-muted/60',
                     )}
                   >
                     <div className={cn('mx-auto mb-1.5 size-2 rounded-full', cur ? 'bg-foreground ring-4 ring-foreground/10' : 'bg-border')} />
-                    <div className={cn('glyph text-base', !on && !cur && 'text-muted-foreground')}>{l.ganZhi}</div>
+                    <GanZhi gz={l.ganZhi} className="block text-base" />
                     <div className={cn('text-[11px] tabular', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{l.year}</div>
                     <div className="text-[11px] tabular text-muted-foreground">{l.age} 歲</div>
                   </button>
@@ -178,7 +169,7 @@ export function YunPanel({ chart }: { chart: Chart }) {
           testId="dayun-detail"
           title={
             <>
-              <InkGanZhi gz={view.daYun.ganZhi} className="text-base" /> 大運
+              <GanZhi gz={view.daYun.ganZhi} className="text-base" /> 大運
             </>
           }
           sub={`${view.daYun.startYear}–${view.daYun.endYear}・${view.daYun.startAge}–${view.daYun.endAge} 歲`}
@@ -189,7 +180,7 @@ export function YunPanel({ chart }: { chart: Chart }) {
           testId="liunian-detail"
           title={
             <>
-              {view.liuNianItem.year} <InkGanZhi gz={view.liuNianItem.ganZhi} className="text-base" /> 年
+              {view.liuNianItem.year} <GanZhi gz={view.liuNianItem.ganZhi} className="text-base" /> 年
             </>
           }
           sub={`${view.liuNianItem.age} 歲${view.liuNianItem.year === thisYear ? '・目前流年' : ''}`}

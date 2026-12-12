@@ -4,6 +4,7 @@ import { ELEMENT_WEIGHT_NOTE } from '@/lib/rules'
 import { buildSinglePrompt } from '@/lib/prompt'
 import type { PersonRef } from '@/lib/synastry'
 import { ElementBars } from './charts'
+import { PersonalityCard } from './PersonalityCard'
 import { StrengthCard } from './StrengthCard'
 import { YunPanel } from './YunPanel'
 import { ChartMeta, CopyPromptButton, Panel, PillarTable, SectionTitle, SelfBadge, Warnings, ZiDualPillars } from './shared'
@@ -40,6 +41,8 @@ export function SingleView({ person, self }: { person: PersonRef; self?: { isSel
         <CopyPromptButton build={() => buildSinglePrompt(person)} />
       </div>
       <Warnings chart={chart} />
+
+      <PersonalityCard chart={chart} />
 
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Panel>

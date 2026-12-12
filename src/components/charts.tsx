@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { radarPoint, radarPolygon, radarRing, type ResonanceBarRow, type ResonanceSeries } from '@/lib/resonance'
 import { STRONG_SHARE, WEAK_SHARE, WU_XING, type WuXing } from '@/lib/rules'
 
 /** 五行墨色：唯一來源是 index.css 的 --wx-* 變數（淺色／深色各一組），這裡只引用變數 */
@@ -47,55 +48,175 @@ export function ElementBars({ shares, scores }: { shares: Record<WuXing, number>
   )
 }
 
-/** 兩人五行對照：左右鏡像長條，互補處以朱紅箭頭標示 */
-export function ElementCompare({
-  a,
-  b,
-  nameA,
-  nameB,
-  complements,
-}: {
-  a: Record<WuXing, number>
-  b: Record<WuXing, number>
-  nameA: string
-  nameB: string
-  complements: { element: WuXing; giver: string; receiver: string }[]
-}) {
-  const max = Math.max(...WU_XING.flatMap((k) => [a[k], b[k]]), 0.35)
+/* ───────────── 五行共鳴分佈圖：雙人合盤與盲測共鳴卡共用（唯一一套雙人雷達） ───────────── */
+
+export type { ResonanceBarRow, ResonanceSeries } from '@/lib/resonance'
+
+const RADAR_GEOMETRY = { cx: 80, cy: 85, radius: 58 }
+const RADAR_LABEL_POS: [number, number][] = [
+  [80, 18],
+  [148, 66],
+  [124, 151],
+  [36, 151],
+  [12, 66],
+]
+
+function ResonanceRadar({ series, className, size }: { series: [ResonanceSeries, ResonanceSeries]; className?: string; size?: number }) {
+  const g = RADAR_GEOMETRY
+  const [a, b] = series
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-[1fr_3.5rem_1fr] text-xs text-muted-foreground">
-        <span className="truncate text-right">{nameA}</span>
-        <span />
-        <span className="truncate">{nameB}</span>
-      </div>
-      {WU_XING.map((el) => {
-        const comp = complements.find((c) => c.element === el)
-        return (
-          <div key={el} className="grid grid-cols-[1fr_3.5rem_1fr] items-center gap-0">
-            <div className="flex items-center justify-end gap-2">
-              <span className="tabular text-xs text-muted-foreground">{pct(a[el])}</span>
-              <div className="h-1.5 w-[70%] overflow-hidden rounded-full bg-track" style={{ direction: 'rtl' }}>
-                <div className="h-full rounded-full" style={{ width: `${(a[el] / max) * 100}%`, background: WX_COLOR[el] }} />
-              </div>
+    <svg
+      viewBox="0 0 160 166"
+      fill="none"
+      aria-hidden
+      data-testid="resonance-radar"
+      className={className}
+      {...(size ? { width: size, height: Math.round((size * 166) / 160) } : {})}
+    >
+      <g stroke="var(--border)" strokeWidth="0.75">
+        {[1, 0.66, 0.33].map((k) => (
+          <polygon key={k} points={radarRing(g, k)} />
+        ))}
+        {WU_XING.map((_, i) => {
+          const [x, y] = radarPoint(g, i, 1)
+          return <line key={i} x1={g.cx} y1={g.cy} x2={x} y2={y} />
+        })}
+      </g>
+      {[b, a].map((s) => (
+        <polygon
+          key={s.label + String(s.dashed)}
+          data-series={s.dashed ? 'b' : 'a'}
+          points={radarPolygon(g, s.values)}
+          stroke={s.dashed ? 'var(--muted-foreground)' : 'var(--foreground)'}
+          strokeWidth={s.dashed ? 1.25 : 1.5}
+          strokeDasharray={s.dashed ? '3 2' : undefined}
+          strokeLinejoin="round"
+        />
+      ))}
+      <g fill="var(--foreground)">
+        {WU_XING.map((el, i) => {
+          const [x, y] = radarPoint(g, i, a.values[el])
+          return <circle key={el} cx={x} cy={y} r="2" />
+        })}
+      </g>
+      <g className="glyph" fontSize="14" textAnchor="middle">
+        {WU_XING.map((el, i) => (
+          <text key={el} x={RADAR_LABEL_POS[i][0]} y={RADAR_LABEL_POS[i][1]} fill={WX_COLOR[el]} data-wx={el}>
+            {el}
+          </text>
+        ))}
+      </g>
+    </svg>
+  )
+}
+
+/** 圖例：A 實線、B 虛線，寫出兩人名字 */
+export function ResonanceLegend({ series, className }: { series: [ResonanceSeries, ResonanceSeries]; className?: string }) {
+  return (
+    <div className={cn('flex min-w-0 gap-3 text-[11px] text-muted-foreground', className)} data-testid="resonance-legend">
+      {series.map((s) => (
+        <span key={s.label + String(s.dashed)} className="flex max-w-[8rem] min-w-0 items-center gap-[5px]">
+          <svg width="16" height="6" aria-hidden className="shrink-0">
+            <line x1="0" y1="3" x2="16" y2="3" stroke={s.dashed ? 'var(--muted-foreground)' : 'var(--foreground)'} strokeWidth="1.5" strokeDasharray={s.dashed ? '3 2' : undefined} />
+          </svg>
+          <span className="truncate">{s.label}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+const EMPHASIS_CLASS: Record<ResonanceBarRow['emphasis'], string> = {
+  strong: 'font-semibold text-foreground',
+  warn: 'font-medium text-destructive',
+  normal: 'text-muted-foreground',
+}
+
+function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'side' | 'responsive' }) {
+  if (layout === 'side')
+    return (
+      <ul className="flex flex-col gap-[13px]">
+        {rows.map((x) => (
+          <li key={x.element} data-testid="resonance-row" data-wx={x.element}>
+            <div className="flex items-baseline justify-between text-xs">
+              <span>
+                <span className="glyph mr-1.5 text-sm" style={{ color: WX_COLOR[x.element] }}>{x.element}</span>
+                <span className="font-medium">{x.status}</span>
+              </span>
+              <span className="text-[11px] text-muted-foreground tabular">{x.valueText}</span>
             </div>
-            <div className="text-center text-sm leading-tight font-semibold" style={{ color: WX_COLOR[el] }}>
-              {el}
-              {comp && (
-                <div className="text-[10px] font-normal text-muted-foreground" title={`${comp.giver} 補 ${comp.receiver} 的${el}`}>
-                  {comp.giver === nameA ? '補 →' : '← 補'}
-                </div>
-              )}
+            <div className="mt-[5px] h-1.5 overflow-hidden rounded-[3px] bg-track">
+              <div className="h-full rounded-[3px]" style={{ width: `${Math.round((x.bars[0] ?? 0) * 100)}%`, background: WX_COLOR[x.element] }} />
             </div>
-            <div className="flex items-center gap-2">
-              <div className="h-1.5 w-[70%] overflow-hidden rounded-full bg-track">
-                <div className="h-full rounded-full" style={{ width: `${(b[el] / max) * 100}%`, background: WX_COLOR[el] }} />
-              </div>
-              <span className="tabular text-xs text-muted-foreground">{pct(b[el])}</span>
-            </div>
+          </li>
+        ))}
+      </ul>
+    )
+  return (
+    <ul className="flex min-w-0 flex-col gap-3.5">
+      {rows.map((x) => (
+        <li key={x.element} data-testid="resonance-row" data-wx={x.element} className="min-w-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
+            <span className="min-w-0">
+              <span className="glyph mr-1.5 text-sm" style={{ color: WX_COLOR[x.element] }}>{x.element}</span>
+              <span className={EMPHASIS_CLASS[x.emphasis]} data-emphasis={x.emphasis}>{x.status}</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground tabular max-sm:hidden">{x.valueText}</span>
           </div>
-        )
-      })}
+          <div className="mt-[5px] space-y-[3px]">
+            {x.bars.map((v, i) => (
+              <div key={i} className="h-1.5 overflow-hidden rounded-[3px] bg-track">
+                <div
+                  className="h-full rounded-[3px]"
+                  data-bar={i === 0 ? 'a' : 'b'}
+                  style={
+                    i === 0
+                      ? { width: `${Math.round(v * 100)}%`, background: WX_COLOR[x.element] }
+                      : { width: `${Math.round(v * 100)}%`, border: `1.5px dashed ${WX_COLOR[x.element]}`, background: 'transparent' }
+                  }
+                />
+              </div>
+            ))}
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground tabular sm:hidden">{x.valueTextCompact ?? x.valueText}</div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * 五行共鳴分佈圖：左雙人疊圖五角雷達（A 實線、B 虛線），右木火土金水長條。
+ * side＝一律左右並排（盲測卡，390 寬也並排）；responsive＝桌機並排、手機上雷達下長條（合盤）。
+ */
+export function ResonanceChart({
+  series,
+  rows,
+  layout,
+  ariaLabel,
+}: {
+  series: [ResonanceSeries, ResonanceSeries]
+  rows: ResonanceBarRow[]
+  layout: 'side' | 'responsive'
+  ariaLabel: string
+}) {
+  return (
+    <div
+      role="img"
+      aria-label={ariaLabel}
+      data-testid="resonance-chart"
+      data-layout={layout}
+      className={cn(
+        'grid items-center',
+        layout === 'side' ? 'grid-cols-[150px_1fr] gap-3.5' : 'grid-cols-1 gap-5 sm:grid-cols-[minmax(0,260px)_1fr] sm:gap-8',
+      )}
+    >
+      {layout === 'side' ? (
+        <ResonanceRadar series={series} size={150} />
+      ) : (
+        <ResonanceRadar series={series} className="mx-auto w-full max-w-[240px] sm:max-w-[260px]" />
+      )}
+      <ResonanceBars rows={rows} layout={layout} />
     </div>
   )
 }

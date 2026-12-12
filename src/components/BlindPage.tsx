@@ -3,13 +3,13 @@ import { ChevronDown, Moon, Sun } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { computeChart } from '@/lib/bazi'
-import { BLIND_HOURS, blindResult, parseBirthDigits, type BlindResult, type EnergyLevel } from '@/lib/blind'
+import { BLIND_HOURS, blindResult, parseBirthDigits, type BlindResult } from '@/lib/blind'
 import { toBirthInput } from '@/lib/people'
-import { WU_XING, type WuXing } from '@/lib/rules'
+import { blindResonance, resonanceAriaLabel } from '@/lib/resonance'
 import type { BlindLink } from '@/lib/share'
 import type { Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { WX_COLOR } from './charts'
+import { ResonanceChart, ResonanceLegend, WX_COLOR } from './charts'
 import { copyText } from './shared'
 
 interface Props {
@@ -198,54 +198,13 @@ function BlindForm({ name, owner, draft, onDraft, onDone }: FormProps) {
 
 /* ───────────── 結果：方案 C 共鳴卡 ───────────── */
 
-const CENTER = { x: 80, y: 85 }
-const RADIUS = 58
-const point = (i: number, r: number) => {
-  const a = (-90 + i * 72) * (Math.PI / 180)
-  return `${(CENTER.x + r * Math.cos(a)).toFixed(1)},${(CENTER.y + r * Math.sin(a)).toFixed(1)}`
-}
-const ring = (k: number) => WU_XING.map((_, i) => point(i, RADIUS * k)).join(' ')
-const poly = (lv: Record<WuXing, EnergyLevel>) => WU_XING.map((el, i) => point(i, (RADIUS * lv[el]) / 4)).join(' ')
-const LABEL_POS = [
-  [80, 18],
-  [148, 66],
-  [124, 151],
-  [36, 151],
-  [12, 66],
-]
-
-function Radar({ r, name }: { r: BlindResult; name: string }) {
-  return (
-    <svg width="150" height="156" viewBox="0 0 160 166" fill="none" role="img" aria-label={`五行雷達圖：你與${name}`}>
-      <g stroke="var(--border)" strokeWidth="0.75">
-        {[1, 0.66, 0.33].map((k) => <polygon key={k} points={ring(k)} />)}
-        {WU_XING.map((_, i) => {
-          const [x, y] = point(i, RADIUS).split(',')
-          return <line key={i} x1={CENTER.x} y1={CENTER.y} x2={x} y2={y} />
-        })}
-      </g>
-      <polygon points={poly(r.energy.other)} stroke="var(--muted-foreground)" strokeWidth="1.25" strokeDasharray="3 2" strokeLinejoin="round" />
-      <polygon points={poly(r.energy.self)} stroke="var(--foreground)" strokeWidth="1.5" strokeLinejoin="round" />
-      <g fill="var(--foreground)">
-        {WU_XING.map((el, i) => {
-          const [x, y] = point(i, (RADIUS * r.energy.self[el]) / 4).split(',')
-          return <circle key={el} cx={x} cy={y} r="2" />
-        })}
-      </g>
-      <g className="glyph" fontSize="14" textAnchor="middle">
-        {WU_XING.map((el, i) => (
-          <text key={el} x={LABEL_POS[i][0]} y={LABEL_POS[i][1]} fill={WX_COLOR[el]}>{el}</text>
-        ))}
-      </g>
-    </svg>
-  )
-}
-
 function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: string; onRestart: () => void; onExit: () => void }) {
   const [open, setOpen] = useState(false)
   const [save, setSave] = useState<'idle' | 'ask' | 'done'>('idle')
   const [e0, e1] = r.elements
   const rest = r.label.slice(2)
+  // 盲測：雷達只用四級能量、長條只有兩人合計值，不顯示精確比例
+  const chart = useMemo(() => blindResonance(r, name), [r, name])
 
   const copy = async () => {
     await copyText(`你 × ${name}｜${r.label}｜契合度 ${r.score} / 100\n${r.summary}`)
@@ -276,36 +235,12 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
         <p className="mt-3 border-l-2 pl-2.5 text-[13px] leading-[1.7]">{r.summary}</p>
 
         <section className="mt-5 rounded-[10px] border bg-card px-4 pt-4 pb-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">五行共鳴</h2>
-            <div className="flex gap-3 text-[11px] text-muted-foreground">
-              <span className="flex items-center gap-[5px]">
-                <svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke="var(--foreground)" strokeWidth="1.5" /></svg>你
-              </span>
-              <span className="flex max-w-[7rem] items-center gap-[5px]">
-                <svg width="16" height="6" aria-hidden className="shrink-0"><line x1="0" y1="3" x2="16" y2="3" stroke="var(--muted-foreground)" strokeWidth="1.5" strokeDasharray="3 2" /></svg>
-                <span className="truncate">{name}</span>
-              </span>
-            </div>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="shrink-0 text-sm font-semibold">五行共鳴</h2>
+            <ResonanceLegend series={chart.series} />
           </div>
-          <div className="mt-3.5 grid grid-cols-[150px_1fr] items-center gap-3.5">
-            <Radar r={r} name={name} />
-            <ul className="flex flex-col gap-[13px]">
-              {r.resonance.map((x) => (
-                <li key={x.element}>
-                  <div className="flex items-baseline justify-between text-xs">
-                    <span>
-                      <span className="glyph mr-1.5 text-sm" style={{ color: WX_COLOR[x.element] }}>{x.element}</span>
-                      <span className="font-medium">{x.status}</span>
-                    </span>
-                    <span className="text-[11px] text-muted-foreground tabular">{x.value}</span>
-                  </div>
-                  <div className="mt-[5px] h-1.5 overflow-hidden rounded-[3px] bg-track">
-                    <div className="h-full rounded-[3px]" style={{ width: `${x.value}%`, background: WX_COLOR[x.element] }} />
-                  </div>
-                </li>
-              ))}
-            </ul>
+          <div className="mt-3.5">
+            <ResonanceChart series={chart.series} rows={chart.rows} layout="side" ariaLabel={resonanceAriaLabel(chart.series, chart.rows)} />
           </div>
         </section>
 

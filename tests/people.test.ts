@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TAG_PRESETS, allTags, cleanTags, filterPeople, mergePeople, normalizePerson, parseImport, SAMPLE_PEOPLE } from '../src/lib/people'
+import { TAG_PRESETS, allTags, cleanTags, filterPeople, mergePeople, movePerson, normalizePerson, parseImport, SAMPLE_PEOPLE } from '../src/lib/people'
 
 const mk = (name: string, tags: string[]) => normalizePerson({ id: name, name, date: '1990-01-01', time: '12:00', tags })
 
@@ -59,5 +59,14 @@ describe('mergePeople（分享匯入去重：名字＋出生資料）', () => {
     const r = mergePeople([], [a, { ...a, id: 's1' }])
     expect(r.added).toHaveLength(1)
     expect(r.existing).toHaveLength(1)
+  })
+})
+
+describe('movePerson（拖曳排序，詳見 peopleOrder.test.ts）', () => {
+  it('範例人物：把美玲拖到最上面', () => {
+    expect(movePerson(SAMPLE_PEOPLE, 'sample-3', 'sample-1').map((p) => p.name)).toEqual(['範例・美玲', '範例・小安', '範例・阿哲'])
+  })
+  it('篩選後的清單也能用（只動 id 對到的人）', () => {
+    expect(movePerson(people, '無標籤', '小安').map((p) => p.name)).toEqual(['無標籤', '小安', '阿哲', '美玲', 'Kevin'])
   })
 })

@@ -2,7 +2,7 @@ import { ChevronRight, Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { GAN_WUXING, PILLAR_LABEL, fmtLocal, type Chart } from '@/lib/bazi'
+import { GAN_WUXING, PILLAR_LABEL, ZHI_WUXING, fmtLocal, type Chart } from '@/lib/bazi'
 import type { WuXing } from '@/lib/rules'
 import { cn } from '@/lib/utils'
 import { WX_COLOR } from './charts'
@@ -82,15 +82,38 @@ export function SelfBadge({ className }: { className?: string }) {
   )
 }
 
-/** 十神小徽章：字色＝對應天干的五行墨色，底色只混 8% 同色，避免彩色大塊 */
+/**
+ * 十神：純五行彩色文字（無底色塊、無圓角膠囊），字色＝對應天干（地支取本氣）的五行墨色。
+ * 層級靠字級與粗細：四柱主星 14px／600、藏干 12px／400、大運流年卡與本命性格跟隨內文／500（由呼叫端給 className）。
+ */
 export function TenGodTag({ label, wx, className }: { label: string; wx: WuXing; className?: string }) {
   return (
-    <span
-      data-wx={wx}
-      className={cn('inline-block rounded-sm px-1 leading-[1.45]', className)}
-      style={{ color: WX_COLOR[wx], background: `color-mix(in oklab, ${WX_COLOR[wx]} 9%, transparent)` }}
-    >
+    <span data-wx={wx} data-testid="ten-god" className={cn('inline-block leading-[1.45]', className)} style={{ color: WX_COLOR[wx] }}>
       {label}
+    </span>
+  )
+}
+
+/** 單一干或支的五行（天干與地支用字不重疊） */
+const wuXingOf = (ch: string): WuXing | undefined => GAN_WUXING[ch] ?? ZHI_WUXING[ch]
+
+/**
+ * 干支文字（大運、流年、流月、解說卡標題…）：一字一色，每個字帶 data-wx。
+ * 全站干支上色一律走這裡，不在各處自己寫 style color。
+ */
+export function GanZhi({ gz, className }: { gz: string; className?: string }) {
+  return (
+    <span className={cn('glyph', className)} data-testid="ganzhi">
+      {Array.from(gz).map((ch, i) => {
+        const wx = wuXingOf(ch)
+        return wx ? (
+          <span key={i} data-wx={wx} style={{ color: WX_COLOR[wx] }}>
+            {ch}
+          </span>
+        ) : (
+          <span key={i}>{ch}</span>
+        )
+      })}
     </span>
   )
 }
@@ -120,7 +143,7 @@ export function PillarTable({ chart }: { chart: Chart }) {
           <tr className="border-b border-divider">
             <th className={rowLabel}>十神</th>
             {cols.map((p, i) => (
-              <td key={i} className="py-2.5 text-sm">{p ? <TenGodTag label={p.ganTenGod} wx={p.ganWuXing} className="font-medium" /> : '—'}</td>
+              <td key={i} className="py-2.5 text-sm">{p ? <TenGodTag label={p.ganTenGod} wx={p.ganWuXing} className="text-sm font-semibold" /> : '—'}</td>
             ))}
           </tr>
           <tr>
@@ -142,9 +165,9 @@ export function PillarTable({ chart }: { chart: Chart }) {
                 {p ? (
                   <div className="flex flex-col items-center justify-start gap-1">
                     {p.hiddenGan.map((g, j) => (
-                      <div key={j} className="flex items-center gap-1">
-                        <span className="glyph" style={{ color: WX_COLOR[GAN_WUXING[g]] }}>{g}</span>
-                        <TenGodTag label={p.hiddenTenGod[j]} wx={GAN_WUXING[g]} className="text-xs" />
+                      <div key={j} className="flex items-start gap-1">
+                        <GanZhi gz={g} />
+                        <TenGodTag label={p.hiddenTenGod[j]} wx={GAN_WUXING[g]} className="text-xs font-normal" />
                       </div>
                     ))}
                   </div>

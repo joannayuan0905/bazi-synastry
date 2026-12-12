@@ -7,7 +7,7 @@ import { TONE_LABEL, analyzePairYear, liuNianGanZhi, md, type PairMonth, type Pe
 import { LIUNIAN_QUICK_YEARS, YEAR_RANGE } from '@/lib/rules'
 import type { PairResult } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
-import { Panel, SectionTitle } from './shared'
+import { GanZhi, Panel, SectionTitle } from './shared'
 
 const TONE_TEXT: Record<Tone, string> = { harmony: 'text-foreground', steady: 'text-muted-foreground', tension: 'text-foreground font-medium' }
 
@@ -31,15 +31,16 @@ export function YearPicker({ year, onChange }: { year: number; onChange: (y: num
             key={y}
             size="sm"
             variant="outline"
+            data-testid={`year-quick-${y}`}
             aria-pressed={y === year}
-            className={cn('shadow-none', y === year && 'border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:border-primary dark:bg-primary dark:hover:bg-primary/90')}
+            className={cn('shadow-none', y === year && 'border-foreground bg-muted hover:bg-muted dark:border-foreground dark:bg-muted dark:hover:bg-muted')}
             onClick={() => {
               setDraft(String(y))
               setError('')
               onChange(y)
             }}
           >
-            {y} {liuNianGanZhi(y).ganZhi}
+            <span className={cn('tabular', y === year && 'font-semibold')}>{y}</span> <GanZhi gz={liuNianGanZhi(y).ganZhi} />
           </Button>
         ))}
       </div>
@@ -148,7 +149,7 @@ function RhythmStrip({ months }: { months: PairMonth[] }) {
                   style={up ? { bottom: '50%', height: h } : { top: '50%', height: h }}
                 />
               </div>
-              <div className="glyph mt-1 text-sm leading-tight">{m.zhi}</div>
+              <GanZhi gz={m.zhi} className="mt-1 block text-sm leading-tight" />
               <div className={cn('text-[10px] leading-tight', TONE_TEXT[m.tone])}>{m.tone === 'steady' ? '・' : TONE_LABEL[m.tone]}</div>
             </li>
           )
@@ -174,8 +175,8 @@ function MonthList({ months }: { months: PairMonth[] }) {
         <tbody>
           {months.map((m) => (
             <tr key={m.index} className={cn('border-b border-divider align-top last:border-b-0 max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:gap-x-3 max-sm:py-2.5', m.tone !== 'steady' && 'sm:bg-muted/30')}>
-              <th scope="row" className="glyph py-2.5 pr-3 text-left text-base whitespace-nowrap max-sm:py-0">
-                {m.ganZhi}
+              <th scope="row" className="py-2.5 pr-3 text-left text-base font-normal whitespace-nowrap max-sm:py-0">
+                <GanZhi gz={m.ganZhi} />
               </th>
               <td className="py-2.5 pr-3 text-xs whitespace-nowrap text-muted-foreground tabular max-sm:py-0 max-sm:leading-6">
                 {m.jie} {md(m.start)}–{md(m.end)}
@@ -199,7 +200,7 @@ export function LiuNianPanel({ r, year, onYearChange }: { r: PairResult; year: n
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <h3 className="text-2xl font-semibold">
-              {year} <span className="glyph">{y.gz.ganZhi}</span>年
+              {year} <GanZhi gz={y.gz.ganZhi} />年
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
               整體節奏：<span className={TONE_TEXT[y.tone]}>{TONE_LABEL[y.tone]}</span>

@@ -3,7 +3,11 @@ import { RULE_EXPLANATIONS, explainItem, pairTakeaways } from '@/lib/explanation
 import { SCORE_DISCLAIMER } from '@/lib/rules'
 import type { PairResult, RelationKind, ScoreItem } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
-import { ElementCompare } from './charts'
+import { useMemo } from 'react'
+import { elementRows, resonanceConclusion, toResonanceRows } from '@/lib/relationshipLens'
+import { RESONANCE_TEXT } from '@/lib/lensCopy'
+import { pairSeries, resonanceAriaLabel } from '@/lib/resonance'
+import { ResonanceChart, ResonanceLegend } from './charts'
 import { StrengthCompare } from './StrengthCard'
 import { Fold, MiniChart, Panel, SectionTitle } from './shared'
 
@@ -92,6 +96,43 @@ export function ScoreHero({ r, compact }: { r: PairResult; compact?: boolean }) 
   )
 }
 
+/** 五行共鳴：你們補在哪（與盲測共鳴卡共用 ResonanceChart） */
+export function PairResonance({ r }: { r: PairResult }) {
+  const { series, rows, conclusion } = useMemo(() => {
+    const er = elementRows(r)
+    const [nameA, nameB] = r.a.name === r.b.name ? [`${r.a.name}（A）`, `${r.b.name}（B）`] : [r.a.name, r.b.name]
+    return {
+      series: pairSeries(nameA, r.a.chart.shares, nameB, r.b.chart.shares),
+      rows: toResonanceRows(er, nameA, nameB),
+      conclusion: resonanceConclusion(er, nameA, nameB),
+    }
+  }, [r])
+  return (
+    <Panel>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-2">
+        <h3 className="text-sm font-semibold">五行共鳴：你們補在哪</h3>
+        <ResonanceLegend series={series} />
+      </div>
+      <ResonanceChart series={series} rows={rows} layout="responsive" ariaLabel={resonanceAriaLabel(series, rows)} />
+      <div data-testid="resonance-conclusion" className="mt-5 border-t border-divider pt-4 text-sm leading-relaxed">
+        {conclusion.paragraphs.length ? (
+          <ol className="space-y-2">
+            {conclusion.paragraphs.map((p) => (
+              <li key={p.kind} data-kind={p.kind} className="grid gap-x-3 sm:grid-cols-[6.5rem_1fr]">
+                <span className={cn('text-xs leading-6', p.kind === 'golden' ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground')}>{p.label}</span>
+                <span>{p.text}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-muted-foreground">{conclusion.empty}</p>
+        )}
+        <p className="mt-3 text-xs text-muted-foreground">{RESONANCE_TEXT.footnote}</p>
+      </div>
+    </Panel>
+  )
+}
+
 export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: boolean }) {
   const relItems = r.items.filter((i) => i.kind !== 'cap')
   const { ab, ba } = r.dayMaster
@@ -105,6 +146,8 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
   )
   return (
     <div className="space-y-6">
+      <PairResonance r={r} />
+
       {showMini && (
         <div className="grid gap-6 sm:grid-cols-2">
           <MiniChart name={r.a.name} chart={r.a.chart} />
@@ -196,41 +239,28 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
         </div>
       </Panel>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Panel>
-          <SectionTitle aside="朱紅箭頭＝一方偏弱、另一方偏旺">五行互補</SectionTitle>
-          <ElementCompare a={r.a.chart.shares} b={r.b.chart.shares} nameA={r.a.name} nameB={r.b.name} complements={r.complements} />
-          {r.complements.length > 0 && (
-            <p className="mt-4 text-sm">
-              {r.complements.map((c) => `${c.giver} 補 ${c.receiver} 的${c.element}`).join('；')}
-            </p>
-          )}
-          {r.sharedLack.length > 0 && <p className="mt-1 text-sm text-muted-foreground">兩人同樣偏弱：{r.sharedLack.join('、')}</p>}
-        </Panel>
-
-        <Panel>
-          <SectionTitle aside={`基準 ${r.baseline}`}>分數明細</SectionTitle>
-          <Fold testId="score-breakdown" summary={`展開 ${r.items.length} 項加減分`}>
-            <ul className="divide-y divide-divider pr-1 text-sm lg:max-h-[22rem] lg:overflow-y-auto">
-              {r.items.map((it, i) => (
-                <li key={i} className={cn('flex gap-2 py-1.5', it.kind === 'cap' && 'text-muted-foreground')}>
-                  <Pts n={it.points} />
-                  <span className="min-w-0">
-                    {it.kind === 'cap' ? '封頂調整' : it.category}
-                    <span className="text-muted-foreground">（{it.label}{it.where ? `・${it.where}` : ''}）</span>
-                  </span>
-                </li>
-              ))}
-              <li className="flex gap-2 pt-2 font-semibold">
-                <span className="tabular inline-block w-9 text-right font-bold">{r.score}</span>
-                <span>
-                  合計{r.rawScore !== r.score && <span className="font-normal text-muted-foreground">（原始 {r.rawScore}，限制於 0–100）</span>}
+      <Panel>
+        <SectionTitle aside={`基準 ${r.baseline}`}>分數明細</SectionTitle>
+        <Fold testId="score-breakdown" summary={`展開 ${r.items.length} 項加減分`}>
+          <ul className="divide-y divide-divider pr-1 text-sm lg:max-h-[22rem] lg:overflow-y-auto">
+            {r.items.map((it, i) => (
+              <li key={i} className={cn('flex gap-2 py-1.5', it.kind === 'cap' && 'text-muted-foreground')}>
+                <Pts n={it.points} />
+                <span className="min-w-0">
+                  {it.kind === 'cap' ? '封頂調整' : it.category}
+                  <span className="text-muted-foreground">（{it.label}{it.where ? `・${it.where}` : ''}）</span>
                 </span>
               </li>
-            </ul>
-          </Fold>
-        </Panel>
-      </div>
+            ))}
+            <li className="flex gap-2 pt-2 font-semibold">
+              <span className="tabular inline-block w-9 text-right font-bold">{r.score}</span>
+              <span>
+                合計{r.rawScore !== r.score && <span className="font-normal text-muted-foreground">（原始 {r.rawScore}，限制於 0–100）</span>}
+              </span>
+            </li>
+          </ul>
+        </Fold>
+      </Panel>
       <p className="text-xs text-muted-foreground">※ {SCORE_DISCLAIMER}。</p>
     </div>
   )

@@ -264,3 +264,21 @@ export function blindQrTarget(people: Person[], viewingIds: string[]): BlindQrTa
   const candidates = viewingIds.flatMap((id) => people.filter((p) => p.id === id)).slice(0, 3)
   return { kind: 'need-self', candidates }
 }
+
+/* ───────────── 排序：陣列順序就是排序（不新增欄位、不升 DB 版本） ───────────── */
+
+/** 把 fromId 移到 toId 的位置（往下拖放在 toId 之後、往上拖放在 toId 之前）；任一 id 不存在時原樣回傳 */
+export function movePerson<T extends { id: string }>(list: T[], fromId: string, toId: string): T[] {
+  const from = list.findIndex((p) => p.id === fromId)
+  const to = list.findIndex((p) => p.id === toId)
+  if (from < 0 || to < 0 || from === to) return list
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}
+
+/** 新增或更新：已存在的 id 原位覆蓋，新的人放最後 */
+export function upsertPerson(list: Person[], p: Person): Person[] {
+  return list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]
+}

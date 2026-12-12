@@ -6,7 +6,7 @@ import { taiwanCorrection, type TaiwanCorrection } from './taiwanTime'
  * 引擎版本：排盤或計分規則有任何會改變結果的修改就 +1。
  * 已存報告、盲測結果（以及 Phase 2 的 token）都帶著它，版本不同就重算。
  *   1：初版（未標版本）
- *   2：交節改用 UTC+8 鐘錶瞬間、台灣歷史時區、五合不寫合化、刑沖合害去重、大運以精確交運日切換
+ *   2：交節改用 UTC+8 鐘錶瞬間、台灣歷史時區、五合只寫「甲己合」不論成化、刑沖合害去重、大運以精確交運日切換
  */
 export const ENGINE_VERSION = 2
 

@@ -217,3 +217,26 @@ export const TRANSIT_TONE = { harmony: 2, tension: -3 } as const
 export const LIUNIAN_DEFAULT_YEAR = 2026
 export const LIUNIAN_QUICK_YEARS = [2026, 2027, 2028]
 export const YEAR_RANGE = { min: 1901, max: 2099 } as const
+
+/* ───────────── 本命性格（personalityProfile.ts） ───────────── */
+
+export const PERSONALITY_RULES = {
+  /** 十神五大類佔比 ≥ 此值稱「主導」 */
+  dominantShare: 0.3,
+  /** 十神五大類佔比 ≥ 此值稱「過旺」，進入雷點 */
+  overloadShare: 0.4,
+  /** 每個子區塊最多幾句 */
+  maxPoints: 3,
+} as const
+
+/* ───────────── 關係視角（relationshipLens.ts） ───────────── */
+
+export const LENS_RULES = {
+  /** 強弱分數差 ≥ 此值才判「一強一弱」（約等於 STRENGTH_THRESHOLDS 身強與身弱之間的距離） */
+  strengthGap: 16,
+  /** S4 去重後 points 加總 */
+  toneHarmony: 4,
+  toneTension: -4,
+  /** 五行占比差 ≥ 此值，顯示「A 較多」（不計分） */
+  elementDiff: 0.1,
+} as const

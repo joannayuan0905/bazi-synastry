@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-/* 只有四柱的天干地支字形使用襯線體（600），其餘介面一律無襯線 */
+/* 只有天干地支字形使用襯線體（600），其餘介面一律無襯線 */
 @import "@fontsource/noto-serif-tc/600.css";
 
 @custom-variant dark (&:is(.dark *));
@@ -68,8 +68,8 @@
     /* 五行墨色：只用在字形、6px 圓點、6px 細條與小圖表區段 */
     --wx-wood: #1F7A53;
     --wx-fire: #C24136;
-    --wx-earth: #7A4B2A;   /* 焦糖咖啡褐 */
-    --wx-metal: #9A6F00;   /* 暖黃金（白底 4.5:1） */
+    --wx-earth: #7A4B2A;   /* 焦糖褐 */
+    --wx-metal: #8A6300;   /* 暖黃深琥珀（對 #F1F3F6 仍 ≥ 4.5:1） */
     --wx-water: #1D5FA8;
 
     --faint: #9CA3AF;
@@ -119,8 +119,8 @@
     color-scheme: dark;
     --wx-wood: #5CB88A;
     --wx-fire: #E07368;
-    --wx-earth: #C08457;   /* 焦糖咖啡褐 */
-    --wx-metal: #E2B93B;   /* 暖黃金 */
+    --wx-earth: #C08457;   /* 焦糖褐 */
+    --wx-metal: #E2B93B;   /* 暖黃琥珀 */
     --wx-water: #6CA4DC;
 
     --faint: #5F6570;

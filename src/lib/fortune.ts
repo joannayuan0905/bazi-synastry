@@ -1,7 +1,7 @@
 /**
  * 單人大運／流年白話解說（純函式，不依賴 DOM）。
  * 依據：日主、喜用神（analyzeStrength）、運勢干支的十神、與原局的刑沖合害（mergeRelations 去重）。
- * 天干五合只寫「甲己合」，不判合化。
+ * 天干五合只寫「甲己合」，不判斷五合後是否成化。
  */
 import { GAN_WUXING, ZHI_WUXING, tenGod, type Chart, type PillarKey } from './bazi'
 import type { TenGodName } from './explanations'
