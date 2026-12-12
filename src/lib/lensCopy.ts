@@ -22,13 +22,42 @@ export const ELEMENT_OVERLOAD: Record<WuXing, string> = {
   水: '兩人都旺水：想很多、變很快，計畫容易一改再改、落不了地。',
 }
 
-/** 兩人都偏弱：共同盲區 */
+/** 兩人都偏弱：共同盲區（五行與十神對照用：結構性描述，不寫做法） */
 export const ELEMENT_BLINDSPOT: Record<WuXing, string> = {
-  木: '兩人都缺木：開新局、定長期目標沒人想帶頭，記得指定一人或找外援。',
-  火: '兩人都缺火：對外表達、炒熱氣氛這塊比較弱，好消息也常忘了說出口。',
-  土: '兩人都缺土：流程、收尾和日常瑣事容易沒人接，記得指定一人或找外援。',
-  金: '兩人都缺金：訂規則、做決斷這塊沒人想出手，記得指定一人或找外援。',
-  水: '兩人都缺水：研究、溝通協調容易沒人做，重要的事要多講一次、寫下來。',
+  木: '兩人都缺木：兩張命盤裡「起頭、定長期目標」的力量都偏少，這是共同的空白區。',
+  火: '兩人都缺火：兩張命盤裡「表達、熱度」的力量都偏少，氣氛容易偏冷靜。',
+  土: '兩人都缺土：兩張命盤裡「承接、收尾」的力量都偏少，落地的那一步比較弱。',
+  金: '兩人都缺金：兩張命盤裡「決斷、訂規則」的力量都偏少，原則容易被情面帶過。',
+  水: '兩人都缺水：兩張命盤裡「思考、溝通協調」的力量都偏少，訊息容易在兩人之間斷掉。',
+}
+
+/** 伴侶「長期相處建議」：兩人都偏旺時的日常做法（和 ELEMENT_OVERLOAD、FRICTION_OVERLOAD 不同句） */
+export const PARTNER_OVERLOAD: Record<WuXing, string> = {
+  木: '兩人都旺木：在家也是一個想法接一個，裝潢、旅行、存錢計畫同時開好幾個，先一起挑一件做完再開下一件。',
+  火: '兩人都旺火：開心時一起嗨、煩躁時也一起炸，日常裡要有一個人負責先降溫。',
+  土: '兩人都旺土：生活很穩，但搬家、換工作這類大事容易一起拖，先訂好做決定的日期。',
+  金: '兩人都旺金：家務標準、花錢規矩各有一套，先一起把家裡的規則寫下來，比事後爭誰對省力。',
+  水: '兩人都旺水：週末計畫常常一改再改，約好的事先寫進共同行事曆，改之前先問對方。',
+}
+
+/** 伴侶「長期相處建議」：兩人都偏弱時的日常做法（和 ELEMENT_BLINDSPOT、FRICTION_BLINDSPOT 不同句） */
+export const PARTNER_BLINDSPOT: Record<WuXing, string> = {
+  木: '兩人都缺木：日子容易過得很安穩卻沒有新目標，每年一起訂一個想完成的小計畫。',
+  火: '兩人都缺火：感情不缺，但很少說出口，紀念日和小驚喜要刻意安排。',
+  土: '兩人都缺土：繳費、補貨、家務收尾容易一起忘，固定一個晚上一起對一次家裡的待辦。',
+  金: '兩人都缺金：兩人都不好意思拒絕別人，家裡的錢和時間容易被借走，先約好彼此的底線。',
+  水: '兩人都缺水：在意的事常常沒講就以為對方懂，重要的事睡前多聊五分鐘。',
+}
+
+/** 兩人命盤相同（同頻型）：不寫誰補誰、誰耗誰，改寫旺弱同步 */
+export const MIRROR = {
+  partner: (): Line => ({ answer: '兩人命盤相同，旺弱同步、節奏一致：想法和步調很容易對上，優勢會一起放大，弱點也會一起放大。', tip: '一個人低潮時，另一個人先穩住，不要一起往下掉。' }),
+  partnerJi: (el: WuXing, habit: string): Line => ({ answer: `兩人旺弱同步，累也會一起累：都偏旺的${el}一起過頭時，${habit}的那一面會加倍，誰也拉不住誰。`, tip: '察覺兩人都繃緊了，就一起暫停、各自休息一下。' }),
+  coworker: (): Line => ({ answer: '兩人命盤相同，旺弱同步、做事節奏一致：擅長的事一樣，卡關的地方也一樣，各自負責一塊再交換檢查最順。', tip: '開工前寫下各自負責的範圍。' }),
+  coworkerJi: (el: WuXing): Line => ({ answer: `兩人節奏一致，壓力也同步：都偏旺的${el}讓兩人同時卡在同一種做法，沒有人踩煞車。`, tip: '重要決定前找第三人看一眼。' }),
+  business: (): Line => ({ answer: '兩人命盤相同，旺弱同步：擅長和不擅長的都一樣，開創或守成會一起偏向同一邊，缺的那一角要找外部的人補。', tip: '先列出兩人都不擅長的工作，找外部的人負責。' }),
+  businessJi: (el: WuXing): Line => ({ answer: `兩人旺弱同步，財務風險也同步：都偏旺的${el}讓兩人花錢、冒險的習慣一樣，順的時候一起放大，壓力來時也一起放大。`, tip: '單筆大額支出先停一天再決定。' }),
+  kin: (): Line => ({ answer: '兩人命盤相同，旺弱同步、節奏一致：很懂對方的脾氣，情緒也容易一起起伏。', tip: '一個人心情差時，另一個人先別跟著急。' }),
 }
 
 /** 工作分工時的五行角色 */
@@ -105,8 +134,8 @@ export const PARTNER = {
   },
   longTerm: {
     golden: (giver: string, receiver: string, el: WuXing, flavor: string): Line => ({ answer: `${giver}的${el}正好補上${receiver}最缺、也最需要的那一塊（★黃金互補）：把需要${flavor}的事交給${giver}，${receiver}會輕鬆很多。`, tip: `${receiver}說出${giver}帶來的幫助。` }),
-    overload: (text: string): Line => ({ answer: text, tip: '約好吵架降溫規則：先離開 20 分鐘。' }),
-    lack: (text: string): Line => ({ answer: text, tip: '把這類事列出來，輪流負責。' }),
+    overload: (el: WuXing): Line => ({ answer: PARTNER_OVERLOAD[el], tip: '約好吵架降溫規則：先離開 20 分鐘。' }),
+    lack: (el: WuXing): Line => ({ answer: PARTNER_BLINDSPOT[el], tip: '把這類事列出來，輪流負責。' }),
   },
 }
 
@@ -212,7 +241,7 @@ export const KIN = {
 
 export const RESONANCE_TEXT = {
   golden: (giver: string, receiver: string, el: WuXing, role: string, flavor: string) =>
-    `${giver}的${el}剛好是${receiver}最缺、也最需要的（${role}）。${el}代表${flavor}；這方面交給${giver}，${receiver}會輕鬆很多。`,
+    `${giver}的${el}剛好是${receiver}最缺、也最需要的（${role}）。${el}代表${flavor}；${el}這方面交給${giver}，${receiver}會輕鬆很多。`,
   complement: (giver: string, receiver: string, el: WuXing, flavor: string) => `${giver}的${el}補到${receiver}的短板（${flavor}）。`,
   favorOnly: (giver: string, receiver: string, el: WuXing, role: string) => `${receiver}的${el}不算少，但${giver}的${el}剛好是${receiver}的${role}，有加分。`,
   ji: (giver: string, receiver: string, el: WuXing) => `${giver}很旺的${el}是${receiver}的忌神：${giver}很自然的習慣，${receiver}可能覺得累。`,

@@ -6,7 +6,7 @@
  * 因此交換 A、B 後答案只會換人名。
  */
 import { GAN, ZHI, type PillarKey } from './bazi'
-import { DAY_MASTER_EXPLANATIONS, ELEMENT_FLAVOR, RULE_EXPLANATIONS, type TenGodName } from './explanations'
+import { DAY_MASTER_EXPLANATIONS, ELEMENT_FLAVOR, type TenGodName } from './explanations'
 import { FAVOR_GUIDE } from './favorGuide'
 import {
   BUSINESS,
@@ -16,6 +16,7 @@ import {
   ELEMENT_HABIT,
   ELEMENT_OVERLOAD,
   KIN,
+  MIRROR,
   PARTNER,
   RESONANCE_TEXT,
   type Line,
@@ -23,7 +24,7 @@ import {
 import type { Person } from './people'
 import { RELATION_TYPES, type PunishKind, type RelationType } from './relations'
 import type { ResonanceBarRow } from './resonance'
-import { LENS_RULES, STRONG_SHARE, TEN_GOD_GROUP, TEN_GOD_MEANING, WEAK_SHARE, WU_XING, type WuXing } from './rules'
+import { LENS_RULES, STRONG_SHARE, TEN_GOD_GROUP, WEAK_SHARE, WU_XING, type WuXing } from './rules'
 import { analyzeStrength, type StrengthVerdict } from './strength'
 import type { PairResult, ScoreItem } from './synastry'
 import { proseName } from './utils'
@@ -270,6 +271,23 @@ interface Hit {
 type Cand = () => Hit | null
 
 const PALACE_TEXT: Record<Palace, string> = { spouse: '夫妻宮', career: '月支事業宮', family: '年支原生家庭', other: '交叉柱位' }
+/** 依據欄的白話：講「落在哪、牽動哪個生活面」；規則本身的完整解讀在下方明細，這裡不重寫同一句 */
+const PALACE_PLAIN: Record<Palace, string> = {
+  spouse: '落在日柱夫妻宮，最貼近日常相處',
+  career: '落在月柱，牽動做事方式與工作節奏',
+  family: '落在年柱，牽動原生家庭與價值觀',
+  other: '落在交叉柱位，影響比較間接',
+}
+const RELATION_PLAIN: Record<RelationType, string> = {
+  stemCombo: '想法容易往同一邊靠',
+  stemClash: '兩人的出發點方向相反',
+  sixCombo: '生活習慣容易自然配合',
+  halfTrine: '兩人朝同一個方向使力',
+  trine: '兩人合起來才湊成完整的局',
+  clash: '兩種節奏正面相撞',
+  harm: '小地方的委屈容易累積',
+  punish: '同一件事上反覆拉扯',
+}
 const STEM_PREFIX: Record<Palace, string> = { spouse: '日干', career: '月干', family: '年干', other: '' }
 const BRANCH_PREFIX: Record<Palace, string> = { spouse: '日支', career: '月支', family: '年支', other: '' }
 
@@ -322,7 +340,18 @@ class Ctx {
   /* 依據 */
   dmBasis(): LensBasis {
     const { ab, ba } = this.s.dm
-    return { signal: 'dayMaster', term: `日主互看：${this.n('a')}看${this.n('b')}為${ab}、${this.n('b')}看${this.n('a')}為${ba}`, plain: TEN_GOD_MEANING[ab] === TEN_GOD_MEANING[ba] ? `兩人互看都是${ab}：${TEN_GOD_MEANING[ab]}` : `${TEN_GOD_MEANING[ab]}；${TEN_GOD_MEANING[ba]}` }
+    return { signal: 'dayMaster', term: `日主互看：${this.n('a')}看${this.n('b')}為${ab}、${this.n('b')}看${this.n('a')}為${ba}`, plain: this.structurePlain() }
+  }
+  /** 日主結構的白話：只講五行生剋的位置關係（十神各自的意思在下方「日主雙向互看」，這裡不重寫） */
+  structurePlain(): string {
+    const c = this.control
+    const g = this.generate
+    if (c) return `${this.n(c.ctrl)}的日主五行剋${this.n(c.ruled)}的日主五行，結構上${this.n(c.ctrl)}站在出主意、訂方向的位置`
+    if (g) return `${this.n(g.giver)}的日主五行生${this.n(g.receiver)}的日主五行，結構上${this.n(g.giver)}站在付出、輸出的位置`
+    return this.s.dm.ab === '比肩' ? '兩人日主五行相同、陰陽也相同，結構上是並肩的平輩' : '兩人日主五行相同、陰陽相反，結構上是會互相比較的平輩'
+  }
+  mirrorBasis(): LensBasis {
+    return { signal: 'element', term: '命盤相同：兩人四柱干支一模一樣（同頻）', plain: '五行旺弱完全同步：一方偏旺的五行，另一方也偏旺；一方缺的，另一方也缺' }
   }
   strengthBasis(): LensBasis {
     const { a, b, gap } = this.s.strength
@@ -333,14 +362,20 @@ class Ctx {
     }
   }
   favorBasis(f: SideFavor): LensBasis {
-    if (f.role === '忌神') return { signal: 'favor', term: `忌神加重：${this.n(f.giver)}的旺${f.element}是${this.n(f.receiver)}的忌神`, plain: RULE_EXPLANATIONS.favorJi.meaning }
+    if (this.s.mirror)
+      return {
+        signal: 'favor',
+        term: `同頻${f.role === '忌神' ? '忌神' : '喜用'}：兩人都旺${f.element}，${f.element}也是兩人共同的${f.role}`,
+        plain: f.role === '忌神' ? `${f.element}在兩張命盤裡一樣多，偏旺時兩人會一起被放大壓力` : `${f.element}在兩張命盤裡一樣多，兩人一起補到同一股力量`,
+      }
+    if (f.role === '忌神') return { signal: 'favor', term: `忌神加重：${this.n(f.giver)}的旺${f.element}是${this.n(f.receiver)}的忌神`, plain: `${this.n(f.giver)}命盤裡偏多的${f.element}（${ELEMENT_FLAVOR[f.element]}），落在${this.n(f.receiver)}最怕過量的位置` }
     const golden = this.s.favor.golden.some((g) => g.element === f.element && g.giver === f.giver)
     return {
       signal: 'favor',
       term: `${golden ? '★黃金互補' : '喜用互補'}：${this.n(f.giver)}補${this.n(f.receiver)}的${f.role}：${f.element}`,
       plain: golden
         ? `${this.n(f.receiver)}的${f.element}偏弱、${this.n(f.giver)}的${f.element}偏旺，而且正是${this.n(f.receiver)}的${f.role}`
-        : RULE_EXPLANATIONS[f.role === '用神' ? 'favorYong' : 'favorXi'].meaning,
+        : `${this.n(f.giver)}命盤裡偏多的${f.element}（${ELEMENT_FLAVOR[f.element]}），落在${this.n(f.receiver)}${f.role === '用神' ? '最缺' : '用得上'}的位置`,
     }
   }
   relBasis(x: LensRelation): LensBasis {
@@ -350,14 +385,14 @@ class Ctx {
     return {
       signal: 'relation',
       term: `${prefix}${x.label}（${where}）`,
-      plain: RULE_EXPLANATIONS[x.rule].meaning + (x.dupCount ? `另有 ${x.dupCount} 處同類。` : ''),
+      plain: `${PALACE_PLAIN[x.palace]}：${RELATION_PLAIN[x.rule]}` + (x.dupCount ? `（另有 ${x.dupCount} 處同類）` : ''),
     }
   }
   complementBasis(c: SideComplement): LensBasis {
-    return { signal: 'element', term: `五行互補：${this.n(c.giver)}的${c.element}偏旺、${this.n(c.receiver)}的${c.element}偏弱`, plain: `${c.element}代表${ELEMENT_FLAVOR[c.element]}` }
+    return { signal: 'element', term: `五行互補：${this.n(c.giver)}的${c.element}偏旺、${this.n(c.receiver)}的${c.element}偏弱`, plain: `「${ELEMENT_FLAVOR[c.element]}」這一塊，${this.n(c.giver)}的份量明顯比${this.n(c.receiver)}多` }
   }
   elementBasis(el: WuXing, what: '都偏旺' | '都偏弱'): LensBasis {
-    return { signal: 'element', term: `五行：兩人的${el}${what}`, plain: `${el}代表${ELEMENT_FLAVOR[el]}` }
+    return { signal: 'element', term: `五行：兩人的${el}${what}`, plain: what === '都偏旺' ? `「${ELEMENT_FLAVOR[el]}」這一塊兩人都多，同一種力道疊在一起` : `「${ELEMENT_FLAVOR[el]}」這一塊兩人都少，是兩張命盤共同的空缺` }
   }
   toneBasis(): LensBasis {
     const sum = this.s.relations.reduce((t, x) => t + x.points, 0)
@@ -394,13 +429,14 @@ function partnerBlocks(x: Ctx): LensBlock[] {
   const { s, n } = x
   const q = LENS_QUESTIONS.partner
   const warmth = resolve('partner.warmth', q[0], [
+    () => (s.mirror ? hit(MIRROR.partner(), 'good', [x.mirrorBasis()]) : null),
     () => { const r = x.palaceRel('spouse', ['sixCombo', 'halfTrine']); return r && hit(PARTNER.warmth.spouseCombo(), 'good', [x.relBasis(r)]) },
     () => { const g = x.generate; return g && hit(PARTNER.warmth.generate(n(g.giver), n(g.receiver)), 'good', [x.dmBasis()]) },
     () => { const c = x.control; return c && c.ctrlTg === '正財' ? hit(PARTNER.warmth.zhengCai(n(c.ctrl), n(c.ruled)), 'good', [x.dmBasis()]) : null },
     () => { const c = x.control; return c && c.ctrlTg === '偏財' ? hit(PARTNER.warmth.pianCai(n(c.ctrl), n(c.ruled)), 'watch', [x.dmBasis()]) : null },
     () => (x.peerTg === '比肩' ? hit(PARTNER.warmth.biJian(), 'neutral', [x.dmBasis()]) : null),
     () => (x.peerTg === '劫財' ? hit(PARTNER.warmth.jieCai(), 'watch', [x.dmBasis()]) : null),
-    () => { const f = s.favor.good.find((g) => g.role === '用神') ?? s.favor.good[0]; return f ? hit(PARTNER.warmth.yongBoost(n(f.giver), n(f.receiver), f.element, f.alsoStrong), 'good', [x.favorBasis(f)], true) : null },
+    () => { const f = s.mirror ? null : (s.favor.good.find((g) => g.role === '用神') ?? s.favor.good[0]); return f ? hit(PARTNER.warmth.yongBoost(n(f.giver), n(f.receiver), f.element, f.alsoStrong), 'good', [x.favorBasis(f)], true) : null },
   ], () => hit(PARTNER.warmth.biJian(), 'neutral', [x.dmBasis()]))
 
   const conflict = resolve('partner.conflict', q[1], [
@@ -408,7 +444,13 @@ function partnerBlocks(x: Ctx): LensBlock[] {
     () => { const r = x.palaceRel('spouse', ['punish']); return r && hit(PARTNER.conflict.spousePunish(r.punish ?? '自刑'), 'watch', [x.relBasis(r)]) },
     () => { const r = x.palaceRel('spouse', ['harm']); return r && hit(PARTNER.conflict.spouseHarm(), 'watch', [x.relBasis(r)]) },
     () => { const r = x.palaceRel('spouse', ['stemClash']); return r && hit(PARTNER.conflict.stemClash(), 'watch', [x.relBasis(r)]) },
-    () => { const f = s.favor.ji[0]; return f ? hit(PARTNER.conflict.ji(n(f.giver), n(f.receiver), f.element, ELEMENT_HABIT[f.element]), 'watch', [x.favorBasis(f)]) : null },
+    () => {
+      const f = s.favor.ji[0]
+      if (!f) return null
+      // 同盤：兩人互為彼此，不寫單向的「誰耗誰」
+      const line = s.mirror ? MIRROR.partnerJi(f.element, ELEMENT_HABIT[f.element]) : PARTNER.conflict.ji(n(f.giver), n(f.receiver), f.element, ELEMENT_HABIT[f.element])
+      return hit(line, 'watch', [x.favorBasis(f)])
+    },
     () => {
       const sg = x.sideSeeing('傷官')
       if (sg) return hit(PARTNER.conflict.shangGuan(n(sg), n(other(sg)), advice('傷官')!), 'watch', [x.dmBasis()])
@@ -436,8 +478,8 @@ function partnerBlocks(x: Ctx): LensBlock[] {
       const f = s.favor.good.find((y) => y.element === g.element && y.giver === g.giver)!
       return hit(PARTNER.longTerm.golden(n(g.giver), n(g.receiver), g.element, ELEMENT_FLAVOR[g.element]), 'good', [x.favorBasis(f)])
     },
-    () => { const el = s.bothStrong[0]; return el ? hit(PARTNER.longTerm.overload(ELEMENT_OVERLOAD[el]), 'watch', [x.elementBasis(el, '都偏旺')]) : null },
-    () => { const el = s.sharedLack[0]; return el ? hit(PARTNER.longTerm.lack(ELEMENT_BLINDSPOT[el]), 'watch', [x.elementBasis(el, '都偏弱')]) : null },
+    () => { const el = s.bothStrong[0]; return el ? hit(PARTNER.longTerm.overload(el), 'watch', [x.elementBasis(el, '都偏旺')]) : null },
+    () => { const el = s.sharedLack[0]; return el ? hit(PARTNER.longTerm.lack(el), 'watch', [x.elementBasis(el, '都偏弱')]) : null },
   ], () => hit({ answer: advice(x.primaryTg) ?? '', tip: null }, 'neutral', [x.dmBasis()]))
 
   return [warmth, conflict, yieldB, longTerm]
@@ -447,6 +489,7 @@ function coworkerBlocks(x: Ctx): LensBlock[] {
   const { s, n } = x
   const q = LENS_QUESTIONS.coworker
   const roles = resolve('coworker.roles', q[0], [
+    () => (s.mirror ? hit(MIRROR.coworker(), 'good', [x.mirrorBasis()]) : null),
     () => { const c = x.control; return c && hit(COWORKER.roles.control(n(c.ctrl), n(c.ruled)), 'neutral', [x.dmBasis()]) },
     () => { const g = x.generate; return g && hit(COWORKER.roles.generate(n(g.giver), n(g.receiver)), 'good', [x.dmBasis()]) },
     () => { const st = x.strong; return x.peerTg && st ? hit(COWORKER.roles.peerGap(n(st.strong), n(st.weak)), 'neutral', [x.dmBasis(), x.strengthBasis()]) : null },
@@ -470,7 +513,7 @@ function coworkerBlocks(x: Ctx): LensBlock[] {
     () => (x.peerTg === '劫財' ? hit(COWORKER.pitfall.jieCai(), 'watch', [x.dmBasis()]) : null),
     () => { const sg = x.sideSeeing('傷官'); return sg && hit(COWORKER.pitfall.shangGuan(n(sg), n(other(sg))), 'watch', [x.dmBasis()]) },
     () => { const sk = x.sideSeeing('七殺'); return sk && hit(COWORKER.pitfall.qiSha(n(sk), n(other(sk))), 'watch', [x.dmBasis()]) },
-    () => { const f = s.favor.ji[0]; return f ? hit(COWORKER.pitfall.ji(n(f.giver), n(f.receiver), f.element), 'watch', [x.favorBasis(f)]) : null },
+    () => { const f = s.favor.ji[0]; return f ? hit(s.mirror ? MIRROR.coworkerJi(f.element) : COWORKER.pitfall.ji(n(f.giver), n(f.receiver), f.element), 'watch', [x.favorBasis(f)]) : null },
   ], () => hit(COWORKER.pitfall.none(), 'neutral', []))
 
   const collab = resolve('coworker.collab', q[3], [
@@ -493,6 +536,7 @@ function businessBlocks(x: Ctx): LensBlock[] {
   const { s, n } = x
   const q = LENS_QUESTIONS.business
   const split = resolve('business.split', q[0], [
+    () => (s.mirror ? hit(MIRROR.business(), 'neutral', [x.mirrorBasis()]) : null),
     () => { const st = x.strong; return st && hit(BUSINESS.split.gap(n(st.strong), n(st.weak)), 'neutral', [x.strengthBasis()]) },
     () => (s.strength.a.verdict === '身強' && s.strength.b.verdict === '身強' ? hit(BUSINESS.split.bothStrong(), 'watch', [x.strengthBasis()]) : null),
     () => (s.strength.a.verdict === '身弱' && s.strength.b.verdict === '身弱' ? hit(BUSINESS.split.bothWeak(), 'watch', [x.strengthBasis()]) : null),
@@ -504,7 +548,7 @@ function businessBlocks(x: Ctx): LensBlock[] {
     () => { const c = x.control; return c && hit(BUSINESS.money.control(n(c.ctrl), n(c.ruled)), 'watch', [x.dmBasis()]) },
     () => (x.peerTg === '比肩' ? hit(BUSINESS.money.biJian(), 'neutral', [x.dmBasis()]) : null),
     () => { const g = x.generate; return g && hit(BUSINESS.money.generate(n(g.giver)), 'neutral', [x.dmBasis()]) },
-    () => { const f = s.favor.ji[0]; return f ? hit(BUSINESS.money.ji(n(f.giver), n(f.receiver), f.element), 'watch', [x.favorBasis(f)]) : null },
+    () => { const f = s.favor.ji[0]; return f ? hit(s.mirror ? MIRROR.businessJi(f.element) : BUSINESS.money.ji(n(f.giver), n(f.receiver), f.element), 'watch', [x.favorBasis(f)]) : null },
   ], () => hit(BUSINESS.money.biJian(), 'neutral', [x.dmBasis()]))
 
   const breakupCands: Cand[] = [
@@ -551,6 +595,7 @@ function kinBlocks(x: Ctx): LensBlock[] {
   const { s, n } = x
   const q = LENS_QUESTIONS.kin
   const ease = resolve('kin.ease', q[0], [
+    () => (s.mirror ? hit(MIRROR.kin(), 'good', [x.mirrorBasis()]) : null),
     () => (s.tone === 'harmony' && (x.generate || x.peerTg) ? hit(KIN.ease.relaxed(), 'good', [x.toneBasis(), x.dmBasis()]) : null),
     () => { const c = x.control; return c && c.ctrlTg === '偏財' ? hit(KIN.ease.tense(n(c.ctrl), n(c.ruled)), 'watch', [x.dmBasis()]) : null },
     () => (s.tone === 'tension' ? hit(KIN.ease.tension(), 'watch', [x.toneBasis()]) : null),
@@ -571,6 +616,7 @@ function kinBlocks(x: Ctx): LensBlock[] {
 
   const together = resolve('kin.together', q[3], [
     () => {
+      if (s.mirror) return null
       const g = s.favor.golden[0]
       const f = g ? s.favor.good.find((y) => y.element === g.element && y.giver === g.giver)! : s.favor.good[0]
       return f ? hit(KIN.together.favor(n(f.giver), n(f.receiver), f.element, f.role as '用神' | '喜神', FAVOR_GUIDE[f.element]['人際能量'].favorable), 'good', [x.favorBasis(f)]) : null
@@ -583,7 +629,7 @@ function kinBlocks(x: Ctx): LensBlock[] {
 function sharedTogether(x: Ctx): Hit {
   const r = x.shares
   const el = [...WU_XING].sort((p, q) => Math.min(r.a[q], r.b[q]) - Math.min(r.a[p], r.b[p]) || elIdx(p) - elIdx(q))[0]
-  return hit(KIN.together.shared(el, FAVOR_GUIDE[el]['人際能量'].favorable), 'neutral', [{ signal: 'element', term: `五行：兩人共同較多的是${el}`, plain: `${el}代表${ELEMENT_FLAVOR[el]}` }])
+  return hit(KIN.together.shared(el, FAVOR_GUIDE[el]['人際能量'].favorable), 'neutral', [{ signal: 'element', term: `五行：兩人共同較多的是${el}`, plain: `「${ELEMENT_FLAVOR[el]}」是兩人共同的底色，最容易一起投入` }])
 }
 
 const lensCache = new WeakMap<PairResult, Partial<Record<LensId, LensResult>>>()
@@ -640,6 +686,8 @@ export function elementRows(r: PairResult): ElementRow[] {
     const a = r.a.chart.shares[el]
     const b = r.b.chart.shares[el]
     const base = { element: el, a, b }
+    // 同盤：五行旺弱一模一樣，沒有誰補誰，只看兩人一起偏旺或偏弱
+    if (s.mirror) return { ...base, kind: a > STRONG_SHARE ? 'bothStrong' : s.sharedLack.includes(el) ? 'bothWeak' : 'even' }
     const g = s.favor.golden.find((x) => x.element === el)
     if (g) return { ...base, kind: 'golden', giver: g.giver, role: g.role }
     const c = s.complements.find((x) => x.element === el)
@@ -671,6 +719,14 @@ export const ELEMENT_KIND_LABEL: Record<ElementRowKind, string> = {
   even: '差不多',
 }
 
+/** 有方向的狀態標籤帶上角色（每位接收方的用神、喜神、忌神各只有一個）或五行，同一方向出現兩列時標籤也不會一字不差 */
+function directionalLabel(row: ElementRow): string {
+  if (row.kind === 'favorOnly') return `補到${row.role}`
+  if (row.kind === 'golden') return `${ELEMENT_KIND_LABEL.golden}（${row.role}）`
+  if (row.kind === 'complement') return `補${row.element}的短板`
+  return ELEMENT_KIND_LABEL[row.kind]
+}
+
 /** 轉成共用元件的長條列：有方向的一律寫人名「阿哲→小安 ★黃金互補」 */
 export function toResonanceRows(rows: ElementRow[], nameA: string, nameB: string): ResonanceBarRow[] {
   const max = Math.max(...rows.flatMap((x) => [x.a, x.b]), 0.01)
@@ -679,14 +735,13 @@ export function toResonanceRows(rows: ElementRow[], nameA: string, nameB: string
     return compact ? short4(full) : full
   }
   return rows.map((row) => {
-    const label = ELEMENT_KIND_LABEL[row.kind]
     const status = row.giver
-      ? `${nm(row.giver)}→${nm(other(row.giver))} ${label}`
+      ? `${nm(row.giver)}→${nm(other(row.giver))} ${directionalLabel(row)}`
       : row.kind === 'aMore'
         ? `${nameA}較多`
         : row.kind === 'bMore'
           ? `${nameB}較多`
-          : label
+          : ELEMENT_KIND_LABEL[row.kind]
     return {
       element: row.element,
       status,

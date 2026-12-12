@@ -4,18 +4,20 @@ import { SCORE_DISCLAIMER } from '@/lib/rules'
 import type { PairResult, RelationKind, ScoreItem } from '@/lib/synastry'
 import { cn, proseName } from '@/lib/utils'
 import { useMemo } from 'react'
-import { elementRows, proseNames, resonanceConclusion, toResonanceRows } from '@/lib/relationshipLens'
+import { elementRows, pairSignals, proseNames, resonanceConclusion, toResonanceRows } from '@/lib/relationshipLens'
 import { RESONANCE_TEXT } from '@/lib/lensCopy'
 import { pairSeries, resonanceAriaLabel } from '@/lib/resonance'
 import { ResonanceChart, ResonanceLegend } from './charts'
 import { StrengthCompare } from './StrengthCard'
 import { Fold, MiniChart, Panel, SectionTitle } from './shared'
 
+// 五行互補、同缺、喜用神已由上方「五行共鳴」與「喜用神對照」說明，這裡只列刑沖合害，避免同一句出現兩次
 const GROUPS: { title: string; kinds: RelationKind[] }[] = [
   { title: '合（和諧）', kinds: ['combo'] },
   { title: '沖・刑・害（需要磨合）', kinds: ['clash', 'punish', 'harm'] },
-  { title: '五行與喜用神', kinds: ['complement', 'lack', 'favor'] },
 ]
+const GROUP_KINDS = new Set(GROUPS.flatMap((g) => g.kinds))
+const FAVOR_ROLES = ['用神', '喜神', '忌神'] as const
 
 function Pts({ n }: { n: number }) {
   return (
@@ -135,7 +137,10 @@ export function PairResonance({ r }: { r: PairResult }) {
 
 export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: boolean }) {
   const relItems = r.items.filter((i) => i.kind !== 'cap')
+  const listItems = relItems.filter((i) => GROUP_KINDS.has(i.kind))
+  const mirror = pairSignals(r).mirror
   const { ab, ba } = r.dayMaster
+  const sameTenGod = ab.tenGod === ba.tenGod
   // 日主互看 ±0 的十神不會進入分數明細，這裡補一個 0 分項目讓它也能展開解讀
   const dmItems = [ab, ba].map(
     (v): ScoreItem =>
@@ -159,7 +164,20 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
         <Panel>
           <SectionTitle aside="點選展開白話解讀">日主雙向互看</SectionTitle>
           <Accordion type="multiple">
-            {[ab, ba].map((v, i) => {
+            {/* 兩人互看的十神相同時合成一列，十神白話與展開解讀只出現一次 */}
+            {sameTenGod && (
+              <RuleRow
+                value="dm-0"
+                it={dmItems[0]}
+                title={
+                  <>
+                    <span className="font-medium">{proseName(ab.from)}</span> 與 <span className="font-medium">{proseName(ab.to)}</span> 互看都是「{ab.tenGod}」
+                    <span className="block text-xs text-muted-foreground">{ab.meaning}</span>
+                  </>
+                }
+              />
+            )}
+            {!sameTenGod && [ab, ba].map((v, i) => {
               const it = dmItems[i]
               return (
                 <RuleRow
@@ -187,19 +205,28 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
         <Panel>
           <SectionTitle aside="對方命局偏旺的五行，是否正是自己的喜用">喜用神對照</SectionTitle>
           {r.favorMatches.length > 0 ? (
+            // 同一種角色（用神／喜神／忌神）的白話與建議只寫一次，底下列出命中的人與五行
             <ul data-testid="favor-matches" className="divide-y divide-divider text-sm">
-              {r.favorMatches.map((m) => {
-                const e = RULE_EXPLANATIONS[m.role === '用神' ? 'favorYong' : m.role === '喜神' ? 'favorXi' : 'favorJi']
+              {FAVOR_ROLES.map((role) => {
+                const list = r.favorMatches.filter((m) => m.role === role)
+                if (!list.length) return null
+                const e = RULE_EXPLANATIONS[role === '用神' ? 'favorYong' : role === '喜神' ? 'favorXi' : 'favorJi']
+                // 同盤：兩人互為彼此，同一個五行只寫一次「兩人都旺」，不寫誰補誰
+                const rows = mirror ? list.filter((m, i) => list.findIndex((x) => x.element === m.element) === i) : list
                 return (
-                  <li key={`${m.giver}${m.role}${m.element}`} className="flex gap-2 py-2">
-                    <Pts n={m.points} />
-                    <div className="min-w-0 space-y-1 leading-relaxed">
-                      <p className="font-medium">
-                        {proseName(m.role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${m.role}：${m.element}`)}
+                  <li key={role} data-role={role} className="space-y-1 py-2 leading-relaxed">
+                    {rows.map((m) => (
+                      <p key={`${m.giver}${m.element}`} className="flex gap-2 font-medium">
+                        <Pts n={m.points} />
+                        <span className="min-w-0">
+                          {mirror
+                            ? `兩人的${m.element}一樣旺，同是兩人的${role}`
+                            : proseName(role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${role}：${m.element}`)}
+                        </span>
                       </p>
-                      <p>{e.meaning}</p>
-                      <p className="text-muted-foreground">建議：{e.advice}</p>
-                    </div>
+                    ))}
+                    <p className="pl-11">{e.meaning}</p>
+                    <p className="pl-11 text-muted-foreground">建議：{e.advice}</p>
                   </li>
                 )
               })}
@@ -216,12 +243,12 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
       <Panel>
         <SectionTitle aside="白話意義、默契亮點、容易卡關、溝通建議">干支互動・白話解讀</SectionTitle>
         <p className="text-sm text-muted-foreground">重點已整理在上方的關係答案；想看每一條刑沖合害的細節再展開。</p>
-        <Fold testId="relations-list" summary={`展開 ${relItems.length} 條刑沖合害明細`} className="mt-3">
+        <Fold testId="relations-list" summary={`展開 ${listItems.length} 條刑沖合害明細`} className="mt-3">
         <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
           {GROUPS.map((g) => {
-            const list = relItems.filter((i) => g.kinds.includes(i.kind))
+            const list = listItems.filter((i) => g.kinds.includes(i.kind))
             return (
-              <section key={g.title} className={cn('min-w-0', g.kinds.includes('favor') && 'lg:col-span-2')}>
+              <section key={g.title} className="min-w-0">
                 <h4 className="mb-1 text-sm text-muted-foreground">
                   {g.title}
                   <span className="ml-2 tabular">{list.length}</span>
