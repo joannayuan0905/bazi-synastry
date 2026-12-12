@@ -36,7 +36,7 @@ export function ElementBars({ shares, scores }: { shares: Record<WuXing, number>
               <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(s / max) * 100}%`, background: WX_COLOR[el] }} />
               <div className="absolute inset-y-[-3px] border-l border-dashed border-foreground/25" style={{ left: `${(WEAK_SHARE / max) * 100}%` }} />
             </div>
-            <span className="tabular text-sm text-muted-foreground">
+            <span className="tabular text-sm font-semibold text-foreground">
               {pct(s)} <span className={cn('ml-1 text-xs', tag === '偏弱' && 'text-foreground', tag === '偏旺' && 'text-foreground')}>{tag}</span>
             </span>
           </div>
@@ -169,7 +169,7 @@ export function ElementRadar({
 export function scoreColor(score: number): { bg: string; fg: string } {
   const t = Math.max(0, Math.min(1, (score - 40) / 50))
   const mix = Math.round(4 + t * 56)
-  return { bg: `color-mix(in oklab, var(--foreground) ${mix}%, var(--card))`, fg: mix > 34 ? 'var(--background)' : 'var(--foreground)' }
+  return { bg: `color-mix(in oklab, var(--foreground) ${mix}%, var(--card))`, fg: mix > 34 ? 'var(--card)' : 'var(--foreground)' }
 }
 
 export function ScoreLegend() {

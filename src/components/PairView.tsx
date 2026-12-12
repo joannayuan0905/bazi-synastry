@@ -43,7 +43,7 @@ export function PairView({
           {r.a.name} <span className="font-light text-faint">×</span> {r.b.name}
         </h2>
       </div>
-      <div className="flex flex-col gap-4 rounded-[10px] border bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="flex flex-col gap-4 rounded-[10px] border bg-card p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <ScoreHero r={r} />
         <div className="flex flex-col items-start gap-1.5 sm:items-end">
           <div className="flex flex-wrap gap-2">

@@ -173,7 +173,7 @@ function MonthList({ months }: { months: PairMonth[] }) {
         </thead>
         <tbody>
           {months.map((m) => (
-            <tr key={m.index} className={cn('border-b border-dashed align-top last:border-b-0 max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:gap-x-3 max-sm:py-2.5', m.tone !== 'steady' && 'sm:bg-muted/30')}>
+            <tr key={m.index} className={cn('border-b border-divider align-top last:border-b-0 max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:gap-x-3 max-sm:py-2.5', m.tone !== 'steady' && 'sm:bg-muted/30')}>
               <th scope="row" className="glyph py-2.5 pr-3 text-left text-base whitespace-nowrap max-sm:py-0">
                 {m.ganZhi}
               </th>
@@ -203,7 +203,7 @@ export function LiuNianPanel({ r, year, onYearChange }: { r: PairResult; year: n
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
               整體節奏：<span className={TONE_TEXT[y.tone]}>{TONE_LABEL[y.tone]}</span>
-              <span className="ml-2 tabular">（兩人合計 {y.score > 0 ? '+' : ''}{y.score}）</span>
+              <span className="ml-2 font-semibold tabular text-foreground">（兩人合計 {y.score > 0 ? '+' : ''}{y.score}）</span>
             </p>
           </div>
           <YearPicker year={year} onChange={onYearChange} />

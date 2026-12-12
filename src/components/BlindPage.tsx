@@ -53,7 +53,7 @@ export function BlindPage({ link, theme, onToggleTheme, onExit }: Props) {
   const name = link.ok ? link.owner.name : ''
   return (
     <div className="min-h-dvh bg-background">
-      <header className="flex h-[52px] items-center justify-between border-b px-5">
+      <header className="flex h-[52px] items-center justify-between border-b bg-card px-5">
         <div className="flex items-center gap-2 text-[15px] font-semibold tracking-[0.02em]">
           八字・合盤
           <span className="rounded-md border px-[7px] py-0.5 text-[11px] font-medium">匿名盲測</span>
@@ -268,7 +268,7 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
           <div className="flex-none text-right">
             <div className="text-[11px] text-muted-foreground">契合度</div>
             <div className="flex items-baseline gap-[3px]">
-              <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] tabular">{r.score}</span>
+              <span className="text-[40px] leading-none font-bold tracking-[-0.02em] tabular text-foreground">{r.score}</span>
               <span className="text-[13px] text-muted-foreground">/ 100</span>
             </div>
           </div>
@@ -309,13 +309,13 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
           </div>
         </section>
 
-        <section className="mt-3.5 rounded-[10px] border bg-sidebar px-4 pt-4 pb-3.5">
+        <section className="mt-3.5 rounded-[10px] border bg-card px-4 pt-4 pb-3.5">
           <h2 className="text-sm font-semibold">相處提醒</h2>
           <div className="mt-3 text-[13px] leading-[1.6]">
             <span className="mb-[3px] block text-xs font-semibold">默契點</span>
             {r.tips.sync}
           </div>
-          <div className="mt-3 border-t pt-3 text-[13px] leading-[1.6]">
+          <div className="mt-3 border-t border-divider pt-3 text-[13px] leading-[1.6]">
             <span className="mb-[3px] block text-xs font-semibold">磨合點</span>
             {r.tips.friction}
           </div>
@@ -325,7 +325,7 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
           <section id="blind-details" className="mt-3.5 rounded-[10px] border bg-card px-4 py-3.5">
             <h2 className="text-sm font-semibold">詳細解析</h2>
             {r.details.length ? (
-              <ul className="mt-2 divide-y text-[13px] leading-[1.6]">
+              <ul className="mt-2 divide-y divide-divider text-[13px] leading-[1.6]">
                 {r.details.map((d) => <li key={d} className="py-1.5">{d}</li>)}
               </ul>
             ) : (

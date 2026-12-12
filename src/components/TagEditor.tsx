@@ -17,7 +17,7 @@ export function TagChip({
       aria-pressed={active}
       className={cn(
         'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
-        active ? 'border-primary bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:text-foreground',
+        active ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-muted-foreground hover:text-foreground',
         className,
       )}
       {...rest}

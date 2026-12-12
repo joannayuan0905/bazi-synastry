@@ -130,7 +130,7 @@ export function ReportsSheet({ open, onOpenChange, onOpen }: { open: boolean; on
                 <p className="mt-1 text-xs">在雙人、流年或群組畫面按「儲存報告」，就會出現在這裡。</p>
               </div>
             ) : (
-              <ul className="divide-y">
+              <ul className="divide-y divide-divider">
                 {list.map((r) => (
                   <li key={r.id} className="py-3">
                     <div className="flex items-start gap-3">
@@ -141,7 +141,7 @@ export function ReportsSheet({ open, onOpenChange, onOpen }: { open: boolean; on
                         </p>
                       </div>
                       <div className="text-right leading-none">
-                        <span className="text-xl font-semibold tabular">{r.score}</span>
+                        <span className="text-xl font-bold tabular text-foreground">{r.score}</span>
                         <span className="ml-0.5 text-[11px] text-muted-foreground">{r.mode === 'group' ? '平均' : '/ 100'}</span>
                       </div>
                     </div>

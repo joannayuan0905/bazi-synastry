@@ -1,8 +1,9 @@
-import { Copy } from 'lucide-react'
+import { ChevronRight, Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { PILLAR_LABEL, fmtLocal, type Chart } from '@/lib/bazi'
+import { GAN_WUXING, PILLAR_LABEL, fmtLocal, type Chart } from '@/lib/bazi'
+import type { WuXing } from '@/lib/rules'
 import { cn } from '@/lib/utils'
 import { WX_COLOR } from './charts'
 
@@ -45,6 +46,19 @@ export function SectionTitle({ children, aside }: { children: React.ReactNode; a
   )
 }
 
+/** 預設收合的補充區塊（原生 <details>） */
+export function Fold({ summary, children, className, testId }: { summary: React.ReactNode; children: React.ReactNode; className?: string; testId?: string }) {
+  return (
+    <details data-testid={testId} className={cn('group', className)}>
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-sm text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+        {summary}
+      </summary>
+      <div className="mt-3">{children}</div>
+    </details>
+  )
+}
+
 export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return <section className={cn('min-w-0 rounded-[10px] border bg-card p-4 sm:px-5 sm:py-4', className)}>{children}</section>
 }
@@ -55,6 +69,28 @@ export function Glyph({ ch, wx, className }: { ch: string; wx: keyof typeof WX_C
     <span className={cn('inline-flex items-baseline leading-none', className)}>
       <span className="glyph" style={{ color: WX_COLOR[wx] }}>{ch}</span>
       <span className="ml-0.5 w-2.5 text-[10px] font-normal text-faint">{wx}</span>
+    </span>
+  )
+}
+
+/** 「本人」徽章：中性外框小字，不加色 */
+export function SelfBadge({ className }: { className?: string }) {
+  return (
+    <span data-testid="self-badge" className={cn('inline-flex shrink-0 items-center rounded-sm border border-foreground/25 px-1 text-[10.5px] leading-4 font-medium text-foreground', className)}>
+      本人
+    </span>
+  )
+}
+
+/** 十神小徽章：字色＝對應天干的五行墨色，底色只混 8% 同色，避免彩色大塊 */
+export function TenGodTag({ label, wx, className }: { label: string; wx: WuXing; className?: string }) {
+  return (
+    <span
+      data-wx={wx}
+      className={cn('inline-block rounded-sm px-1 leading-[1.45]', className)}
+      style={{ color: WX_COLOR[wx], background: `color-mix(in oklab, ${WX_COLOR[wx]} 9%, transparent)` }}
+    >
+      {label}
     </span>
   )
 }
@@ -81,10 +117,10 @@ export function PillarTable({ chart }: { chart: Chart }) {
           </tr>
         </thead>
         <tbody>
-          <tr className="border-b border-dashed">
+          <tr className="border-b border-divider">
             <th className={rowLabel}>十神</th>
             {cols.map((p, i) => (
-              <td key={i} className="py-2.5 text-sm">{p ? <span className={cn(p.key === 'day' && 'font-medium')}>{p.ganTenGod}</span> : '—'}</td>
+              <td key={i} className="py-2.5 text-sm">{p ? <TenGodTag label={p.ganTenGod} wx={p.ganWuXing} className="font-medium" /> : '—'}</td>
             ))}
           </tr>
           <tr>
@@ -93,24 +129,28 @@ export function PillarTable({ chart }: { chart: Chart }) {
               <td key={i} className="pt-4 pb-2">{p ? <Char ch={p.gan} wx={p.ganWuXing} /> : <span className="glyph text-2xl text-faint">？</span>}</td>
             ))}
           </tr>
-          <tr className="border-b border-dashed">
+          <tr className="border-b border-divider">
             <th className={rowLabel}>地支</th>
             {cols.map((p, i) => (
               <td key={i} className="pt-2 pb-4">{p ? <Char ch={p.zhi} wx={p.zhiWuXing} /> : <span className="glyph text-2xl text-faint">？</span>}</td>
             ))}
           </tr>
-          <tr className="border-b border-dashed">
-            <th className={rowLabel}>藏干</th>
+          <tr className="border-b border-divider">
+            <th className={cn(rowLabel, 'align-top')}>藏干</th>
             {cols.map((p, i) => (
-              <td key={i} className="py-2.5 text-sm leading-relaxed">
-                {p
-                  ? p.hiddenGan.map((g, j) => (
-                      <div key={j} className={cn(j > 0 && 'text-muted-foreground')}>
-                        {g}
-                        <span className="ml-1 text-xs">{p.hiddenTenGod[j]}</span>
+              <td key={i} data-testid="hidden-stems" className="py-2.5 align-top text-sm leading-relaxed">
+                {p ? (
+                  <div className="flex flex-col items-center justify-start gap-1">
+                    {p.hiddenGan.map((g, j) => (
+                      <div key={j} className="flex items-center gap-1">
+                        <span className="glyph" style={{ color: WX_COLOR[GAN_WUXING[g]] }}>{g}</span>
+                        <TenGodTag label={p.hiddenTenGod[j]} wx={GAN_WUXING[g]} className="text-xs" />
                       </div>
-                    ))
-                  : '—'}
+                    ))}
+                  </div>
+                ) : (
+                  '—'
+                )}
               </td>
             ))}
           </tr>

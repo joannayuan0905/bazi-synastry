@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Download, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, Upload, Users, X } from 'lucide-react'
+import { Bookmark, Download, Link2, Menu, Moon, Pencil, Plus, QrCode, Search, Sun, Trash2, Upload, UserRound, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -15,16 +15,19 @@ import { PersonDialog } from '@/components/PersonDialog'
 import { ReportsSheet, SaveReportDialog, type SaveDraft } from '@/components/Reports'
 import { SingleView } from '@/components/SingleView'
 import { TagChip } from '@/components/TagEditor'
-import { copyText } from '@/components/shared'
+import { SelfBadge, copyText } from '@/components/shared'
 import { ENGINE_VERSION, computeChart, type Chart } from '@/lib/bazi'
 import {
   allTags,
+  blindQrTarget,
   exportJson,
   filterPeople,
   loadPeople,
+  mergeImport,
   mergePeople,
   parseImport,
   savePeople,
+  setSelf,
   toBirthInput,
   type Person,
   type StorageKind,
@@ -280,6 +283,14 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
     setSelected((s) => s.filter((x) => x !== id))
   }
 
+  const toggleSelf = (p: Person) => {
+    setPeople((l) => setSelf(l, p.isSelf ? null : p.id))
+    toast.success(p.isSelf ? `已取消「${p.name}」的本人標記` : `已把「${p.name}」設為本人`)
+  }
+
+  const qrTarget = useMemo(() => blindQrTarget(people, temp ? [] : viewPeople.map((p) => p.id)), [people, temp, viewPeople])
+  const selfPerson = qrTarget.kind === 'self' ? qrTarget.person : null
+
   const hasSamples = people.some((p) => p.sample)
 
   const doExport = () => {
@@ -294,11 +305,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const doImport = async (file: File) => {
     try {
       const list = parseImport(await file.text())
-      setPeople((cur) => {
-        const map = new Map(cur.map((p) => [p.id, p]))
-        for (const p of list) map.set(p.id, p)
-        return [...map.values()]
-      })
+      setPeople((cur) => mergeImport(cur, list))
       toast.success(`已匯入 ${list.length} 位人物`)
     } catch (e) {
       toast.error(`匯入失敗：${(e as Error).message}`)
@@ -335,7 +342,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜尋名字或標籤"
               aria-label="搜尋人物"
-              className="h-8 bg-background pl-8 text-sm shadow-none"
+              className="h-8 bg-card pl-8 text-sm shadow-none"
             />
             {query && (
               <button type="button" aria-label="清除搜尋" onClick={() => setQuery('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
@@ -365,20 +372,34 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
               key={p.id}
               className={cn(
                 'group flex items-center gap-3 rounded-lg border px-2.5 py-2 transition-colors',
-                on ? 'border-border bg-sidebar-accent' : 'border-transparent hover:bg-sidebar-accent/60',
+                on ? 'border-border bg-sidebar-accent' : 'border-transparent hover:bg-sidebar-accent/70',
               )}
             >
               <Checkbox id={`sel-${p.id}`} checked={on} onCheckedChange={(v) => toggle(p.id, v === true)} aria-label={`選取 ${p.name}`} />
               <label htmlFor={`sel-${p.id}`} className="min-w-0 flex-1 cursor-pointer">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="truncate text-[13px] font-medium">{p.name}</span>
-                  {p.tags.length > 0 && <span className="shrink-0 truncate text-[11px] text-muted-foreground">{p.tags.join('・')}</span>}
+                <div className="flex items-baseline gap-1.5 overflow-hidden">
+                  <span className="max-w-full shrink-0 truncate text-[13px] font-medium">{p.name}</span>
+                  {p.isSelf && <SelfBadge />}
+                  {p.tags.length > 0 && <span className="min-w-0 truncate text-[11px] text-muted-foreground">{p.tags.join('・')}</span>}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {c instanceof Error || !c ? '資料錯誤' : `${c.dayMaster}${c.dayMasterWuXing}日主・${p.date}${p.timeUnknown ? '・時辰不明' : ''}`}
                 </div>
               </label>
               <div className="flex shrink-0 opacity-60 group-hover:opacity-100">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn('size-7', p.isSelf && 'text-foreground')}
+                  data-testid="set-self"
+                  data-person-id={p.id}
+                  aria-pressed={!!p.isSelf}
+                  aria-label={p.isSelf ? `取消「${p.name}」的本人標記` : `把「${p.name}」設為本人`}
+                  title={p.isSelf ? '取消本人' : '設為本人'}
+                  onClick={() => toggleSelf(p)}
+                >
+                  <UserRound className={cn('size-3.5', p.isSelf && 'fill-current')} />
+                </Button>
                 <Button
                   size="icon"
                   variant="ghost"
@@ -469,7 +490,10 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
         </Button>
       </div>
     )
-  else if (refs.length === 1) main = <SingleView person={refs[0]} />
+  else if (refs.length === 1) {
+    const own = temp ? undefined : people.find((p) => p.id === refs[0].id)
+    main = <SingleView person={refs[0]} self={own && { isSelf: !!own.isSelf, onToggle: () => toggleSelf(own) }} />
+  }
   else if (pair)
     main = <PairView r={pair} tab={pairTab} onTabChange={setPairTab} year={year} onYearChange={setYear} onSaveReport={openSave} />
   else if (group) main = <GroupView g={group} onSaveReport={openSave} />
@@ -499,7 +523,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b bg-background">
+      <header className="sticky top-0 z-30 border-b bg-card">
         <div className="flex h-12 items-center gap-3 px-3 sm:px-6">
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="人物清單" onClick={() => setSheetOpen(true)}>
             <Menu className="size-5" />
@@ -522,9 +546,9 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
               className="gap-1.5 px-2"
               data-testid="blind-qr-button"
               onClick={() => setQrOpen(true)}
-              disabled={!refs.length}
+              disabled={!loaded}
               aria-label="我的盲測 QR"
-              title={refs.length ? `以「${refs[0].name}」產生盲測 QR` : '先勾選一位人物'}
+              title={selfPerson ? `以本人「${selfPerson.name}」產生盲測 QR` : '請先指定你自己的命盤'}
             >
               <QrCode className="size-4" />
               <span className="hidden sm:inline">我的盲測 QR</span>
@@ -595,8 +619,13 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
 
       <SaveReportDialog draft={saveDraft} onOpenChange={(o) => !o && setSaveDraft(null)} onSave={doSave} />
       <ReportsSheet open={reportsOpen} onOpenChange={setReportsOpen} onOpen={openReport} />
-      {qrOpen && viewPeople[0] && (
-        <BlindQrFullscreen url={buildBlindUrl(viewPeople[0], location.href)} name={viewPeople[0].name} onClose={() => setQrOpen(false)} />
+      {qrOpen && (
+        <BlindQrFullscreen
+          target={qrTarget}
+          buildUrl={(p) => buildBlindUrl(p, location.href)}
+          onSetSelf={(p) => setPeople((l) => setSelf(l, p.id))}
+          onClose={() => setQrOpen(false)}
+        />
       )}
     </div>
   )

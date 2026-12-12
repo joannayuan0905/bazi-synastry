@@ -5,7 +5,7 @@
 import type { PunishKind, RelationType } from './relations'
 import type { WuXing } from './rules'
 import { liuYueTitle, type PairMonth, type PairYear, type PersonTransit, type TransitHit } from './liunian'
-import type { RuleKey, ScoreItem } from './synastry'
+import type { PairResult, RuleKey, ScoreItem } from './synastry'
 
 export interface Explanation {
   /** 白話意義：日常相處像什麼 */
@@ -207,6 +207,23 @@ export function explainItem(it: ScoreItem): Explanation & { extra: string[] } {
   if (it.spouse) extra.push(SPOUSE_NOTE.day)
   if (it.element) extra.push(`${it.element}代表${ELEMENT_FLAVOR[it.element]}。`)
   return { ...base, extra }
+}
+
+/** 合盤三句摘要（亮點／卡關／建議）：取加分最多與扣分最多的明細，套用上面的白話文案 */
+export function pairTakeaways(r: PairResult): { highlight: string; friction: string; advice: string } {
+  const ranked = r.items.filter((i) => i.rule && i.points !== 0).sort((x, y) => y.points - x.points)
+  const best = ranked.find((i) => i.points > 0)
+  const worst = ranked.findLast((i) => i.points < 0)
+  const focus = worst ?? best
+  return {
+    highlight: best
+      ? `亮點（${best.category}）：${explainItem(best).highlight}`
+      : '亮點：沒有特別突出的加分組合，相處品質主要看日常經營。',
+    friction: worst
+      ? `卡關（${worst.category}）：${explainItem(worst).friction}`
+      : '卡關：沒有明顯扣分的干支關係，小摩擦多半來自生活習慣的差異。',
+    advice: `建議：${focus ? explainItem(focus).advice : '固定留一段兩人好好聊天的時間，把彼此在意的小事說開。'}`,
+  }
 }
 
 /* ───────────── 流年／流月 ───────────── */

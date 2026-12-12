@@ -1,16 +1,13 @@
 import type { Chart } from '@/lib/bazi'
 import { STRENGTH_DISCLAIMER, STRENGTH_THRESHOLDS as T } from '@/lib/rules'
-import { FAVOR_ROLES, analyzeStrength, type StrengthResult } from '@/lib/strength'
+import { favorGuide } from '@/lib/favorGuide'
+import { analyzeStrength, type StrengthResult } from '@/lib/strength'
 import type { FavorMatch, PersonRef } from '@/lib/synastry'
-import { cn } from '@/lib/utils'
 import { WxChip } from './charts'
-import { Panel, SectionTitle } from './shared'
+import { Fold, Panel, SectionTitle } from './shared'
 
-const ROLE_HINT: Record<string, string> = {
-  用神: '最需要的五行',
-  喜神: '輔助用神',
-  忌神: '最不宜再加重',
-  仇神: '次不宜',
+const MINOR_HINT: Record<string, string> = {
+  仇神: '生出忌神的五行，次不宜',
   閒神: '影響較小',
 }
 
@@ -29,7 +26,7 @@ function Verdict({ s }: { s: StrengthResult }) {
 /** 0–100 刻度：標出身弱／身強門檻與本命分數 */
 function ScoreScale({ score }: { score: number }) {
   return (
-    <div className="mt-3" aria-hidden>
+    <div className="mb-4 max-w-xs" aria-hidden>
       <div className="relative h-1.5 bg-muted">
         <div className="absolute inset-y-0 bg-foreground/10" style={{ left: `${T.weak}%`, width: `${T.strong - T.weak}%` }} />
         <div className="absolute -top-1 h-3.5 w-0.5 bg-ink" style={{ left: `calc(${score}% - 1px)` }} />
@@ -45,56 +42,85 @@ function ScoreScale({ score }: { score: number }) {
 
 export function StrengthCard({ chart }: { chart: Chart }) {
   const s = analyzeStrength(chart)
-  const order = [s.yong, s.xi, s.ji, s.chou, s.xian]
+  const guide = favorGuide(s, chart.hasTime)
   return (
     <Panel>
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
         喜用神
       </SectionTitle>
-      <div className="grid gap-6 md:grid-cols-[minmax(0,15rem)_1fr]">
+      <div className="grid gap-6 md:grid-cols-[minmax(0,17rem)_1fr]">
         <div>
           <p className="text-xl font-semibold">
             <Verdict s={s} />
-            <span className="ml-2 align-middle text-sm tabular text-muted-foreground">{s.score} 分</span>
+            <span className="ml-2 align-middle text-sm font-semibold tabular text-foreground">{s.score} 分</span>
           </p>
-          <ScoreScale score={s.score} />
-          <dl className="mt-4 grid grid-cols-[auto_auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-sm">
-            {FAVOR_ROLES.map((role, i) => (
-              <div key={role} className="contents">
-                <dt className={cn(i < 2 ? 'text-foreground' : 'text-muted-foreground')}>{role}</dt>
-                <dd className={cn('text-base', i === 0 && 'font-medium')}>
-                  <WxChip el={order[i]} />
-                </dd>
-                <dd className="text-xs text-muted-foreground">{ROLE_HINT[role]}</dd>
-              </div>
-            ))}
+          <dl data-testid="strength-roles" className="mt-4 space-y-3 text-sm">
+            <div>
+              <dt>
+                <span className="font-medium">喜用神</span>
+                <span className="text-muted-foreground">｜命盤缺少、補了會更順的能量</span>
+              </dt>
+              <dd className="mt-1 flex gap-4 text-base">
+                <span><span className="mr-1 text-xs text-muted-foreground">用神</span><WxChip el={s.yong} className="font-medium" /></span>
+                <span><span className="mr-1 text-xs text-muted-foreground">喜神</span><WxChip el={s.xi} /></span>
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <span className="font-medium">忌神</span>
+                <span className="text-muted-foreground">｜已經偏多、再加容易過載的能量</span>
+              </dt>
+              <dd className="mt-1 text-base"><WxChip el={s.ji} /></dd>
+            </div>
           </dl>
         </div>
-        <div className="min-w-0">
-          <h4 className="mb-2 text-sm text-muted-foreground">判斷依據</h4>
-          <ol className="space-y-2 text-sm leading-relaxed">
-            {s.steps.map((st, i) => (
-              <li key={st.title} className="grid grid-cols-[1.25rem_2.5rem_1fr] gap-x-1">
-                <span className="tabular text-muted-foreground">{i + 1}.</span>
-                <span className="font-medium">{st.title}</span>
-                <span className="min-w-0">
-                  {st.detail}
-                  {st.points !== undefined && <span className="ml-1 tabular text-muted-foreground">（{fmt(st.points)}）</span>}
-                </span>
+        <div data-testid="favor-guide" className="min-w-0">
+          <h4 className="mb-2 text-sm text-muted-foreground">日常可以這樣用</h4>
+          <ol className="divide-y divide-divider text-sm leading-relaxed">
+            {guide.tips.map((t) => (
+              <li key={t.facet} className="grid grid-cols-[4.5rem_1fr] gap-x-2 py-2">
+                <span className="text-muted-foreground">{t.facet}</span>
+                <span className="min-w-0">{t.text}</span>
               </li>
             ))}
           </ol>
-          {s.notes.length > 0 && (
-            <ul className="mt-3 space-y-1 border-l-2 border-faint pl-3 text-sm">
-              {s.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
-          )}
+          {guide.note && <p className="mt-2 text-xs text-foreground">※ {guide.note}</p>}
         </div>
       </div>
-      <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。</p>
-      <p className="mt-1 text-xs text-muted-foreground">※ {STRENGTH_DISCLAIMER}。權重與門檻見 src/lib/rules.ts。</p>
+      <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
+      <Fold testId="strength-details" summary="判斷依據與說明" className="mt-3">
+        <ScoreScale score={s.score} />
+        <ol className="divide-y divide-divider text-sm leading-relaxed">
+          {s.steps.map((st, i) => (
+            <li key={st.title} className="grid grid-cols-[1.25rem_2.5rem_1fr] gap-x-1 py-1.5">
+              <span className="tabular text-muted-foreground">{i + 1}.</span>
+              <span className="font-medium">{st.title}</span>
+              <span className="min-w-0">
+                {st.detail}
+                {st.points !== undefined && <span className="ml-1 tabular text-muted-foreground">（{fmt(st.points)}）</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+        {s.notes.length > 0 && (
+          <ul className="mt-3 space-y-1 border-l-2 border-faint pl-3 text-sm">
+            {s.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        )}
+        <dl className="mt-4 grid grid-cols-[auto_auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-sm">
+          {([['仇神', s.chou], ['閒神', s.xian]] as const).map(([role, el]) => (
+            <div key={role} className="contents">
+              <dt className="text-muted-foreground">{role}</dt>
+              <dd><WxChip el={el} /></dd>
+              <dd className="text-xs text-muted-foreground">{MINOR_HINT[role]}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-4 text-xs text-muted-foreground">※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。</p>
+        <p className="mt-1 text-xs text-muted-foreground">※ {STRENGTH_DISCLAIMER}。</p>
+      </Fold>
     </Panel>
   )
 }
@@ -119,11 +145,11 @@ export function StrengthCompare({ people, matches }: { people: PersonRef[]; matc
         </thead>
         <tbody>
           {rows.map(({ p, s }) => (
-            <tr key={p.id} className="border-b border-dashed align-top last:border-b-0">
+            <tr key={p.id} className="border-b border-divider align-top last:border-b-0">
               <th scope="row" className="max-w-[7rem] truncate py-2.5 pr-3 text-left font-normal">{p.name}</th>
               <td className="py-2.5 pr-3 whitespace-nowrap">
                 <Verdict s={s} />
-                <span className="ml-1 text-xs tabular text-muted-foreground">{s.score}</span>
+                <span className="ml-1 text-xs font-semibold tabular text-foreground">{s.score}</span>
               </td>
               {(['用神', '喜神', '忌神'] as const).map((role) => {
                 const el = role === '用神' ? s.yong : role === '喜神' ? s.xi : s.ji
@@ -132,7 +158,7 @@ export function StrengthCompare({ people, matches }: { people: PersonRef[]; matc
                   <td key={role} className="py-2.5 pr-3 align-top whitespace-nowrap">
                     <WxChip el={el} />
                     {m && (
-                      <span className={cn('block max-w-[6rem] truncate text-xs', role === '忌神' ? 'text-foreground' : 'text-foreground')} title={`${m.giver}命局偏旺`}>
+                      <span className="block max-w-[6rem] truncate text-xs" title={`${m.giver}命局偏旺`}>
                         {m.giver}旺
                       </span>
                     )}

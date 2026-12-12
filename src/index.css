@@ -14,6 +14,7 @@
     --color-wx-metal: var(--wx-metal);
     --color-wx-water: var(--wx-water);
     --color-faint: var(--faint);
+    --color-divider: var(--divider);
     --color-track: var(--track);
     --color-day: var(--day-bg);
     --color-day-border: var(--day-border);
@@ -67,16 +68,19 @@
     /* 五行墨色：只用在字形、6px 圓點、6px 細條與小圖表區段 */
     --wx-wood: #1F7A53;
     --wx-fire: #C24136;
-    --wx-earth: #A16207;
-    --wx-metal: #526071;
+    --wx-earth: #7A4B2A;   /* 焦糖咖啡褐 */
+    --wx-metal: #9A6F00;   /* 暖黃金（白底 4.5:1） */
     --wx-water: #1D5FA8;
 
     --faint: #9CA3AF;
-    --track: #F1F2F4;
-    --day-bg: #F9FAFB;
-    --day-border: #CBD0D6;
+    --track: #EEF0F3;
+    --day-bg: #F7F8FA;
+    --day-border: #C9CED6;
+    /* 卡片內列與列之間的淡分隔線（比外框再淺一階） */
+    --divider: #ECEEF2;
 
-    --background: #FFFFFF;
+    /* 頁面極淺冷灰，卡片純白＋1px 細框 */
+    --background: #F5F6F8;
     --foreground: #111827;
     --card: #FFFFFF;
     --card-foreground: #111827;
@@ -86,27 +90,27 @@
     --primary-foreground: #FFFFFF;
     --secondary: #F3F4F6;
     --secondary-foreground: #111827;
-    --muted: #F3F4F6;
+    --muted: #F1F3F6;
     --muted-foreground: #6B7280;
-    --accent: #F3F4F6;
+    --accent: #F1F3F6;
     --accent-foreground: #111827;
     --destructive: #B42318;
-    --border: #E5E7EB;
-    --input: #E5E7EB;
+    --border: #E2E5EB;
+    --input: #E2E5EB;
     --ring: #9CA3AF;
     --chart-1: #18181B;
     --chart-2: #6B7280;
     --chart-3: #9CA3AF;
     --chart-4: #CBD0D6;
-    --chart-5: #E5E7EB;
+    --chart-5: #E2E5EB;
     --radius: 0.5rem;
-    --sidebar: #F8F9FA;
+    --sidebar: #F5F6F8;
     --sidebar-foreground: #111827;
     --sidebar-primary: #18181B;
     --sidebar-primary-foreground: #FFFFFF;
     --sidebar-accent: #FFFFFF;
     --sidebar-accent-foreground: #111827;
-    --sidebar-border: #E5E7EB;
+    --sidebar-border: #E2E5EB;
     --sidebar-ring: #9CA3AF;
 }
 
@@ -115,23 +119,25 @@
     color-scheme: dark;
     --wx-wood: #5CB88A;
     --wx-fire: #E07368;
-    --wx-earth: #D9A44B;
-    --wx-metal: #A8B2BF;
+    --wx-earth: #C08457;   /* 焦糖咖啡褐 */
+    --wx-metal: #E2B93B;   /* 暖黃金 */
     --wx-water: #6CA4DC;
 
     --faint: #5F6570;
     --track: #24262C;
     --day-bg: #1C1D22;
     --day-border: #363943;
+    --divider: #24262B;
 
-    --background: #111214;
+    /* 底色深一階，卡片維持 #18191D */
+    --background: #0E0F11;
     --foreground: #ECEEF2;
     --card: #18191D;
     --card-foreground: #ECEEF2;
     --popover: #18191D;
     --popover-foreground: #ECEEF2;
     --primary: #EAECEF;
-    --primary-foreground: #111214;
+    --primary-foreground: #0E0F11;
     --secondary: #1E2025;
     --secondary-foreground: #ECEEF2;
     --muted: #1E2025;
@@ -147,10 +153,10 @@
     --chart-3: #5F6570;
     --chart-4: #363943;
     --chart-5: #26282E;
-    --sidebar: #0D0E10;
+    --sidebar: #0E0F11;
     --sidebar-foreground: #ECEEF2;
     --sidebar-primary: #EAECEF;
-    --sidebar-primary-foreground: #111214;
+    --sidebar-primary-foreground: #0E0F11;
     --sidebar-accent: #18191D;
     --sidebar-accent-foreground: #ECEEF2;
     --sidebar-border: #26282E;

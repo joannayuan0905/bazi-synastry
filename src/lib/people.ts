@@ -21,6 +21,8 @@ export interface Person {
   tags: Tag[]
   note: string
   sample?: boolean
+  /** 使用者本人（盲測 QR 的預設對象）；整份清單最多一人 */
+  isSelf?: boolean
   createdAt: number
 }
 
@@ -88,7 +90,7 @@ export async function loadPeople(): Promise<{ people: Person[]; storage: Storage
     }
   }
   // 舊資料遷移：缺 tags、tags 不是陣列等，一律正規化
-  if (stored) stored = Array.isArray(stored) ? stored.flatMap((p) => (p && typeof p === 'object' && p.id ? [normalizePerson(p)] : [])) : undefined
+  if (stored) stored = Array.isArray(stored) ? singleSelf(stored.flatMap((p) => (p && typeof p === 'object' && p.id ? [normalizePerson(p)] : []))) : undefined
   let seeded = false
   try {
     seeded = localStorage.getItem(SEEDED_KEY) === '1'
@@ -170,6 +172,7 @@ export function normalizePerson(r: Partial<Person>): Person {
     tags: cleanTags(r.tags),
     note: r.note ?? '',
     sample: Boolean(r.sample),
+    ...(r.isSelf === true ? { isSelf: true } : {}),
     createdAt: Number(r.createdAt ?? Date.now()),
   }
 }
@@ -210,10 +213,54 @@ export function mergePeople(list: Person[], incoming: Person[]): { people: Perso
     const hit = keys.get(k)
     if (hit) existing.push(hit)
     else {
-      const np = { ...p, id: newId(), sample: false, createdAt: Date.now() }
+      const { isSelf: _ignored, ...rest } = p
+      const np = { ...rest, id: newId(), sample: false, createdAt: Date.now() }
       keys.set(k, np)
       added.push(np)
     }
   }
   return { people: [...list, ...added], added, existing }
+}
+
+/* ───────────── 本人標記 ───────────── */
+
+const withoutSelf = (p: Person): Person => {
+  if (!p.isSelf) return p
+  const { isSelf: _drop, ...rest } = p
+  return rest
+}
+
+/** 把 id 設為本人（其他人一律清掉）；id 為 null 則清空本人。找不到 id 時等同清空 */
+export function setSelf(people: Person[], id: string | null): Person[] {
+  return people.map((p) => (p.id === id ? { ...p, isSelf: true } : withoutSelf(p)))
+}
+
+/** 保證最多一位本人：保留第一位 isSelf，其餘清掉 */
+export function singleSelf(people: Person[]): Person[] {
+  const first = people.find((p) => p.isSelf)
+  return first ? setSelf(people, first.id) : people
+}
+
+export const findSelf = (people: Person[]): Person | null => people.find((p) => p.isSelf) ?? null
+
+/** 從 JSON 備份匯入：已有本人時，匯入資料的本人標記一律忽略 */
+export function mergeImport(cur: Person[], incoming: Person[]): Person[] {
+  const keepSelf = findSelf(cur)
+  const map = new Map(cur.map((p) => [p.id, p]))
+  for (const p of incoming) map.set(p.id, p)
+  const merged = [...map.values()]
+  return keepSelf ? setSelf(merged, keepSelf.id) : singleSelf(merged)
+}
+
+export type BlindQrTarget = { kind: 'self'; person: Person } | { kind: 'need-self'; candidates: Person[] }
+
+/**
+ * 「我的盲測 QR」要用誰：只用標記為本人的那位，不再拿畫面上第一個人頂替（避免誤用別人命盤）。
+ * 沒有本人時，回傳目前檢視中、且在自己清單裡的人當作「設為本人」的候選。
+ */
+export function blindQrTarget(people: Person[], viewingIds: string[]): BlindQrTarget {
+  const self = findSelf(people)
+  if (self) return { kind: 'self', person: self }
+  const candidates = viewingIds.flatMap((id) => people.filter((p) => p.id === id)).slice(0, 3)
+  return { kind: 'need-self', candidates }
 }

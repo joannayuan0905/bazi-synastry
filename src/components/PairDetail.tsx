@@ -1,11 +1,11 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { explainItem } from '@/lib/explanations'
+import { RULE_EXPLANATIONS, explainItem, pairTakeaways } from '@/lib/explanations'
 import { SCORE_DISCLAIMER } from '@/lib/rules'
 import type { PairResult, RelationKind, ScoreItem } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
 import { ElementCompare } from './charts'
 import { StrengthCompare } from './StrengthCard'
-import { MiniChart, Panel, SectionTitle } from './shared'
+import { Fold, MiniChart, Panel, SectionTitle } from './shared'
 
 const GROUPS: { title: string; kinds: RelationKind[] }[] = [
   { title: '合（和諧）', kinds: ['combo'] },
@@ -15,7 +15,7 @@ const GROUPS: { title: string; kinds: RelationKind[] }[] = [
 
 function Pts({ n }: { n: number }) {
   return (
-    <span className={cn('tabular inline-block w-9 shrink-0 text-right font-medium', 'text-muted-foreground')}>
+    <span className={cn('tabular inline-block w-9 shrink-0 text-right font-semibold text-foreground')}>
       {n > 0 ? `+${n}` : n}
     </span>
   )
@@ -51,7 +51,7 @@ function ExplainBody({ it }: { it: ScoreItem }) {
 /** 一條可展開的規則項目 */
 function RuleRow({ it, value, title }: { it: ScoreItem; value: string; title?: React.ReactNode }) {
   return (
-    <AccordionItem value={value} className="border-dashed">
+    <AccordionItem value={value} className="border-divider">
       <AccordionTrigger>
         <span className="flex min-w-0 flex-1 gap-2">
           <Pts n={it.points} />
@@ -70,16 +70,24 @@ function RuleRow({ it, value, title }: { it: ScoreItem; value: string; title?: R
 }
 
 export function ScoreHero({ r, compact }: { r: PairResult; compact?: boolean }) {
+  const t = pairTakeaways(r)
   return (
-    <div className={cn('flex items-end gap-4', compact && 'gap-3')}>
-      <div className="leading-none">
-        <div className="mb-1.5 text-xs tracking-[0.1em] text-muted-foreground">參考契合度</div>
-        <span className={cn('tabular font-semibold tracking-tight', compact ? 'text-3xl' : 'text-4xl')}>{r.score}</span>
-        <span className="ml-1.5 text-sm text-muted-foreground">/ 100</span>
+    <div className="min-w-0 space-y-3">
+      <div className={cn('flex items-end gap-4', compact && 'gap-3')}>
+        <div className="leading-none">
+          <div className="mb-1.5 text-xs tracking-[0.1em] text-muted-foreground">參考契合度</div>
+          <span className={cn('tabular font-bold tracking-tight text-foreground', compact ? 'text-3xl' : 'text-4xl')}>{r.score}</span>
+          <span className="ml-1.5 text-sm text-muted-foreground">/ 100</span>
+        </div>
+        <div className="mb-1 max-w-[14rem] text-xs leading-relaxed text-muted-foreground">
+          基準 {r.baseline} 分，依下方明細加減。
+        </div>
       </div>
-      <div className="mb-1 max-w-[14rem] text-xs leading-relaxed text-muted-foreground">
-        基準 {r.baseline} 分，依下方明細加減。
-      </div>
+      <ul data-testid="pair-summary" className="max-w-xl space-y-1 text-sm leading-relaxed">
+        <li>{t.highlight}</li>
+        <li>{t.friction}</li>
+        <li>{t.advice}</li>
+      </ul>
     </div>
   )
 }
@@ -135,19 +143,30 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
 
         <Panel>
           <SectionTitle aside="對方命局偏旺的五行，是否正是自己的喜用">喜用神對照</SectionTitle>
-          <StrengthCompare people={[r.a, r.b]} matches={r.favorMatches} />
           {r.favorMatches.length > 0 ? (
-            <ul className="mt-4 space-y-1 text-sm">
-              {r.favorMatches.map((m) => (
-                <li key={`${m.giver}${m.role}${m.element}`} className={cn(m.role === '忌神' ? 'text-foreground' : 'font-medium')}>
-                  <span className="tabular mr-2">{m.points > 0 ? `+${m.points}` : m.points}</span>
-                  {m.role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${m.role}：${m.element}`}
-                </li>
-              ))}
+            <ul data-testid="favor-matches" className="divide-y divide-divider text-sm">
+              {r.favorMatches.map((m) => {
+                const e = RULE_EXPLANATIONS[m.role === '用神' ? 'favorYong' : m.role === '喜神' ? 'favorXi' : 'favorJi']
+                return (
+                  <li key={`${m.giver}${m.role}${m.element}`} className="flex gap-2 py-2">
+                    <Pts n={m.points} />
+                    <div className="min-w-0 space-y-1 leading-relaxed">
+                      <p className="font-medium">
+                        {m.role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${m.role}：${m.element}`}
+                      </p>
+                      <p>{e.meaning}</p>
+                      <p className="text-muted-foreground">建議：{e.advice}</p>
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           ) : (
-            <p className="mt-4 text-sm text-muted-foreground">兩人命局偏旺的五行，沒有落在對方的用神、喜神或忌神上。</p>
+            <p className="text-sm text-muted-foreground">兩人命局偏旺的五行，沒有落在對方的用神、喜神或忌神上。</p>
           )}
+          <Fold testId="strength-compare" summary="兩人喜用神對照表" className="mt-4">
+            <StrengthCompare people={[r.a, r.b]} matches={r.favorMatches} />
+          </Fold>
         </Panel>
       </div>
 
@@ -191,23 +210,25 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
 
         <Panel>
           <SectionTitle aside={`基準 ${r.baseline}`}>分數明細</SectionTitle>
-          <ul className="space-y-1.5 pr-1 text-sm lg:max-h-[22rem] lg:overflow-y-auto">
-            {r.items.map((it, i) => (
-              <li key={i} className={cn('flex gap-2', it.kind === 'cap' && 'text-muted-foreground')}>
-                <Pts n={it.points} />
-                <span className="min-w-0">
-                  {it.kind === 'cap' ? '封頂調整' : it.category}
-                  <span className="text-muted-foreground">（{it.kind === 'cap' ? it.label : it.label}{it.where ? `・${it.where}` : ''}）</span>
+          <Fold testId="score-breakdown" summary={`展開 ${r.items.length} 項加減分`}>
+            <ul className="divide-y divide-divider pr-1 text-sm lg:max-h-[22rem] lg:overflow-y-auto">
+              {r.items.map((it, i) => (
+                <li key={i} className={cn('flex gap-2 py-1.5', it.kind === 'cap' && 'text-muted-foreground')}>
+                  <Pts n={it.points} />
+                  <span className="min-w-0">
+                    {it.kind === 'cap' ? '封頂調整' : it.category}
+                    <span className="text-muted-foreground">（{it.label}{it.where ? `・${it.where}` : ''}）</span>
+                  </span>
+                </li>
+              ))}
+              <li className="flex gap-2 pt-2 font-semibold">
+                <span className="tabular inline-block w-9 text-right font-bold">{r.score}</span>
+                <span>
+                  合計{r.rawScore !== r.score && <span className="font-normal text-muted-foreground">（原始 {r.rawScore}，限制於 0–100）</span>}
                 </span>
               </li>
-            ))}
-            <li className="flex gap-2 border-t pt-2 font-medium">
-              <span className="tabular inline-block w-9 text-right">{r.score}</span>
-              <span>
-                合計{r.rawScore !== r.score && <span className="font-normal text-muted-foreground">（原始 {r.rawScore}，限制於 0–100）</span>}
-              </span>
-            </li>
-          </ul>
+            </ul>
+          </Fold>
         </Panel>
       </div>
       <p className="text-xs text-muted-foreground">※ {SCORE_DISCLAIMER}。</p>

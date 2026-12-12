@@ -69,7 +69,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
                         <button
                           type="button"
                           onClick={() => setOpen(r)}
-                          className="tabular flex size-14 items-center justify-center rounded-md text-base font-medium transition-transform hover:scale-[1.04] focus-visible:outline-2 focus-visible:outline-ring sm:size-16 sm:text-xl"
+                          className="tabular flex size-14 items-center justify-center rounded-md text-base font-semibold transition-transform hover:scale-[1.04] focus-visible:outline-2 focus-visible:outline-ring sm:size-16 sm:text-xl"
                           style={{ background: c.bg, color: c.fg }}
                           title={`${r.a.name} × ${r.b.name}：${r.score}`}
                           aria-label={`${r.a.name} 與 ${r.b.name} 參考契合度 ${r.score}，點擊查看明細`}
@@ -168,7 +168,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
             </thead>
             <tbody>
               {g.members.map((m) => (
-                <tr key={m.id} className="border-b border-dashed last:border-0">
+                <tr key={m.id} className="border-b border-divider last:border-0">
                   <td className="py-2">{m.name}</td>
                   {WU_XING.map((el) => (
                     <td
