@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { pairTakeaways } from '../src/lib/explanations'
-import { ACTION_HEADING, FACETS, FAVOR_GUIDE, UNKNOWN_TIME_NOTE, favorSummary, summaryText } from '../src/lib/favorGuide'
+import { FACETS, FAVOR_GUIDE, UNKNOWN_TIME_NOTE, yongshenGuide, type SummaryPart } from '../src/lib/favorGuide'
 import { WU_XING } from '../src/lib/rules'
 import { analyzeStrength } from '../src/lib/strength'
 import { analyzePair } from '../src/lib/synastry'
 import { randomCharts } from './calibration'
 
 const BANNED = /合化|加密|技術上看不到/
+const text = (parts: SummaryPart[]) => parts.map((p) => (typeof p === 'string' ? p : p.element)).join('')
 
 describe('favorGuide 規則庫', () => {
   it('5 五行 × 3 面向 × 2 極性皆有文案，且彼此不重複、零「合化」', () => {
@@ -19,37 +20,33 @@ describe('favorGuide 規則庫', () => {
     expect(new Set(all).size).toBe(30)
   })
 
-  it('v1.2：每種身強弱 × 用神／喜神／忌神組合都輸出唯一一組 3–5 條、不重複、標題對應類型', () => {
+  it('v1.3：每種身強弱 × 用神／喜神／忌神組合都輸出 4 個場景，每場景 1–2 條多靠近＋1 條少碰', () => {
     for (const verdict of ['身弱', '身強', '中和'] as const)
       for (const yong of WU_XING)
         for (const xi of WU_XING)
           for (const ji of WU_XING) {
-            const g = favorSummary({ yong, xi, ji, verdict }, true)
-            expect(g.heading).toBe(ACTION_HEADING[verdict])
-            expect(g.actions.length).toBeGreaterThanOrEqual(3)
-            expect(g.actions.length).toBeLessThanOrEqual(5)
-            expect(new Set(g.actions.map((a) => a.text)).size).toBe(g.actions.length)
-            for (const a of g.actions) expect([...a.text].length, a.text).toBeLessThanOrEqual(32)
+            const g = yongshenGuide({ yong, xi, ji, verdict }, true)
+            expect(g.type).toBe(verdict)
+            expect(g.scenes).toHaveLength(4)
+            for (const sc of g.scenes) {
+              expect(sc.boost[0]).toMatchObject({ element: yong, role: '用神' })
+              expect(sc.boost.length).toBe(xi !== yong && xi !== ji ? 2 : 1)
+              expect(sc.avoid).toMatchObject({ element: ji, role: '忌神' })
+            }
             expect(g.note).toBeNull()
-            const text = summaryText(g.summary)
-            expect(text).toContain(verdict === '中和' ? '平衡' : verdict)
-            expect(text).not.toMatch(/工作節奏|人際能量|生活習慣|生活節律/)
           }
-    expect(ACTION_HEADING).toEqual({ 身弱: '身弱的人可以這麼做：', 身強: '身強的人可以這麼做：', 中和: '能量中和的人可以這麼做：' })
   })
 
   it('出生時辰不明時附註「出生時辰不明，喜用神與做法僅供參考」（V1_2 §2.2 指定文字）', () => {
     expect(UNKNOWN_TIME_NOTE).toBe('出生時辰不明，喜用神與做法僅供參考')
-    expect(favorSummary({ yong: '木', xi: '水', ji: '金', verdict: '身弱' }, false).note).toBe(UNKNOWN_TIME_NOTE)
+    expect(yongshenGuide({ yong: '木', xi: '水', ji: '金', verdict: '身弱' }, false).note).toBe(UNKNOWN_TIME_NOTE)
   })
 
-  it('隨機命盤：一律 3–5 條、零「合化」', () => {
+  it('隨機命盤：總結與場景文案零「合化」', () => {
     for (const c of randomCharts(80, 7)) {
-      const g = favorSummary(analyzeStrength(c), c.hasTime)
-      expect(g.actions.length).toBeGreaterThanOrEqual(3)
-      expect(g.actions.length).toBeLessThanOrEqual(5)
-      for (const t of g.actions) expect(t.text).not.toMatch(BANNED)
-      expect(summaryText(g.summary)).not.toMatch(BANNED)
+      const g = yongshenGuide(analyzeStrength(c), c.hasTime)
+      for (const sc of g.scenes) for (const it of [...sc.boost, sc.avoid]) expect([it.title, it.tip, ...it.chips].join('')).not.toMatch(BANNED)
+      expect(text(g.summary)).not.toMatch(BANNED)
     }
   })
 })

@@ -196,8 +196,9 @@ describe('v1.2 五條文案規則（AC-03～AC-05）', () => {
       expect(t).not.toMatch(HEALING)
     }
     for (const c of charts) {
-      const g = favorGuide.favorSummary(analyzeStrength(c), c.hasTime)
-      for (const t of [favorGuide.summaryText(g.summary), ...g.actions.map((a) => a.text)]) {
+      const g = favorGuide.yongshenGuide(analyzeStrength(c), c.hasTime)
+      const summary = g.summary.map((p) => (typeof p === 'string' ? p : p.element)).join('')
+      for (const t of [summary, ...g.scenes.flatMap((sc) => [...sc.boost, sc.avoid].flatMap((it) => [it.title, it.tip]))]) {
         expect(t).not.toMatch(ABSOLUTE)
         expect(t).not.toMatch(JARGON)
         expect(t).not.toMatch(HEALING)

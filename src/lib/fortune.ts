@@ -191,9 +191,16 @@ const HEALTH: Record<FortuneKind, Record<FortuneTone, string>> = {
   },
 }
 
-const HEALTH_EXTRA = {
-  change: '這段期間計畫容易臨時變動，身體跟著緊繃；搬動重物、長途通勤前先暖身，睡前拉拉筋。',
-  friction: '小摩擦容易累積成心累，胃口和睡眠先受影響；煩的時候先離開座位走一走。',
+/** 大運與流年各用一套句庫：同一張命盤的大運卡與流年卡不會出現同一句結尾 */
+export const HEALTH_EXTRA: Record<FortuneKind, { change: string; friction: string }> = {
+  大運: {
+    change: '這幾年生活節奏變動多，身體跟著緊繃；搬動重物、長途通勤前先暖身，睡前拉拉筋。',
+    friction: '這幾年小摩擦容易累積成心累，胃口和睡眠先受影響；煩的時候先離開座位走一走。',
+  },
+  流年: {
+    change: '這一年計畫容易臨時變動，行程一亂就容易漏掉休息；出遠門前把睡眠排進行程，回來隔天別排滿。',
+    friction: '這一年人際上的小疙瘩容易悶在心裡，吃飯變快、淺眠；下班後找人聊聊或散步半小時再回家。',
+  },
 }
 
 /** 日支被引動時，伴侶互動的白話感受 */
@@ -334,7 +341,7 @@ export function explainFortune(chart: Chart, ganZhi: string, kind: FortuneKind):
 
   const types = new Set(relations.map((r) => r.type))
   const healthExtra =
-    types.has('clash') || types.has('stemClash') ? HEALTH_EXTRA.change : types.has('punish') || types.has('harm') ? HEALTH_EXTRA.friction : ''
+    types.has('clash') || types.has('stemClash') ? HEALTH_EXTRA[kind].change : types.has('punish') || types.has('harm') ? HEALTH_EXTRA[kind].friction : ''
 
   const headline = `${period}${HEAD[ganTenGod]}${HEAD_TONE[tone]}。`
   const domains: FortuneDomains = {

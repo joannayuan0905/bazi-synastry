@@ -52,8 +52,8 @@ describe('AC-09：本命性格與天生格局', () => {
     expect(at('>四柱<')).toBeLessThan(at('>五行分布<'))
     expect(at('>五行分布<')).toBeLessThan(at('data-testid="personality-profile"'))
     expect(at('data-testid="personality-profile"')).toBeLessThan(at('>喜用神<'))
-    expect(at('>喜用神<')).toBeLessThan(at('data-testid="favor-life"'))
-    expect(at('data-testid="favor-life"')).toBeLessThan(at('>大運<'))
+    expect(at('>喜用神<')).toBeLessThan(at('data-testid="favor-scenes"'))
+    expect(at('data-testid="favor-scenes"')).toBeLessThan(at('>大運<'))
     // 四柱之前沒有其他 Panel（只有標題列與警示）
     expect(h.slice(0, at('>四柱<')).match(/rounded-\[10px\] border bg-card/g)?.length ?? 0).toBe(1)
   })
@@ -309,17 +309,15 @@ describe('v1.2 微調：五行說明、喜用神單一摘要、大運流年四�
     expect(zero).toContain('data-level="high"')
   })
 
-  it('AC-02 喜用神：不出現抽象分類，呈現白話總結＋唯一一組 3–5 條清單，保留 strength-roles', () => {
+  it('AC-02 喜用神：不出現抽象分類與舊的微行動清單，呈現一句總結＋用喜忌速查＋場景分頁', () => {
     for (const ref of refs) {
       const h = renderToStaticMarkup(<StrengthCard chart={ref.chart} />)
       expect(h).not.toMatch(/工作節奏|人際能量|生活節律|生活習慣/)
+      expect(h).not.toContain('data-testid="favor-actions"')
+      expect(h).not.toContain('的人可以這麼做')
       expect(h).toContain('data-testid="strength-roles"')
       expect(h).toContain('data-testid="favor-summary"')
-      expect(h).toMatch(/data-testid="favor-heading"[^>]*>(身弱的人可以這麼做：|身強的人可以這麼做：|能量中和的人可以這麼做：)</)
-      const list = h.slice(h.indexOf('data-testid="favor-actions"'))
-      const n = (list.slice(0, list.indexOf('</ul>')).match(/<li/g) ?? []).length
-      expect(n).toBeGreaterThanOrEqual(3)
-      expect(n).toBeLessThanOrEqual(5)
+      expect(h).toContain('data-testid="favor-scenes"')
     }
   })
 

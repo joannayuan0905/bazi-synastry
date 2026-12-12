@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Moon, Sun } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { computeChart } from '@/lib/bazi'
 import { BLIND_HOURS, blindResult, parseBirthDigits, type BlindResult } from '@/lib/blind'

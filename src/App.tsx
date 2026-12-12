@@ -12,7 +12,7 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { toast } from 'sonner'
+import { TOASTER_PROPS, toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -161,7 +161,7 @@ export default function App() {
       ) : (
         <Dashboard theme={theme} onToggleTheme={toggleTheme} />
       )}
-      <Toaster position="bottom-center" theme={theme} />
+      <Toaster {...TOASTER_PROPS} theme={theme} />
     </>
   )
 }

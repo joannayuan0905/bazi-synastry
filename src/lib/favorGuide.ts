@@ -1,8 +1,8 @@
 /**
  * 喜用神日常小建議：純規則文案庫，不呼叫 LLM。
  *  - FAVOR_GUIDE（5 五行 × 3 面向 × 2 極性）：本命性格與關係視角仍在引用，保留不動。
- *  - favorSummary（v1.2）：喜用神卡片用「一段白話總結（2–3 句）＋依身強／身弱／中和唯一一組 3–5 條做法」，UI 不再顯示面向分類。
- *  - lifeGuide（v1.2.1）：喜用神／忌神的後天生活對應（工作產業、合作夥伴、人際與伴侶、日常環境），只講可以自己調整的選擇。
+ *  - yongshenGuide（v1.3 方向 A）：喜用神卡片的一句白話總結＋4 個生活場景（工作與產業、同事與合作、人際與伴侶、日常與環境），
+ *    每個場景列用神／喜神「多靠近」與忌神「少碰」，只講後天可以自己調整的選擇。
  */
 import type { WuXing } from './rules'
 import type { StrengthResult } from './strength'
@@ -87,236 +87,168 @@ export const FAVOR_GUIDE: Record<WuXing, Record<Facet, Record<Polarity, string>>
 export const UNKNOWN_TIME_NOTE = '出生時辰不明，喜用神與做法僅供參考'
 
 export type StrengthType = '身弱' | '身強' | '中和'
+export type FavorRole = '用神' | '喜神' | '忌神'
 
-export const ACTION_HEADING: Record<StrengthType, string> = {
-  身弱: '身弱的人可以這麼做：',
-  身強: '身強的人可以這麼做：',
-  中和: '能量中和的人可以這麼做：',
-}
-
-/**
- * 補用神／喜神的日常做法（每條 ≤ 32 字）。
- * v1.2.1：與本命性格、流年健康、後天生活對應各自分工，句子不跨區塊重複（tests/crossBlockDedup.test.ts）。
- */
-export const BOOST_ACTION: Record<WuXing, [string, string]> = {
-  木: ['午休走到有樹的地方繞一圈，或桌上養一盆綠植。', '每週挑一項新技能練一點，進度記在手機備忘。'],
-  火: ['上午找空檔到戶外曬太陽，讓身體先熱起來。', '完成一件事就跟夥伴講一聲，讓成果被看見。'],
-  土: ['三餐和上床時間固定下來，週末也別差太多。', '重複的工作寫成步驟表，照表做比較不耗神。'],
-  金: ['下班前把桌面清空，隔天一坐下就能開工。', '答應前先想清楚，做不到就直接說「這次不行」。'],
-  水: ['一週排兩個不開會的時段，專心把事情想透。', '隨身帶水壺，下班繞去河堤或公園走一段。'],
-}
-
-/** 忌神偏多時要收的習慣（每條 ≤ 32 字） */
-export const AVOID_ACTION: Record<WuXing, string> = {
-  木: '新計畫想開時先記進清單，等手上這件收尾再說。',
-  火: '情緒上來先不回訊息，隔一段時間再決定。',
-  土: '別把別人的工作默默接過來，該分出去就分。',
-  金: '標準先放到八成就交出去，細節之後再修。',
-  水: '資訊看到一個段落就停，先選一個方向動手。',
-}
-
-/** 依身強弱的節奏建議（每條 ≤ 32 字） */
-export const RHYTHM_ACTION: Record<StrengthType, string> = {
-  身弱: '每天只認領最重要的事，體力見底就先收工。',
-  身強: '多接需要動手的任務，把多出來的力氣用在產出上。',
-  中和: '維持現在的作息，一次只調整一個小習慣就好。',
-}
-
-/** 白話總結用：補這個五行的具體方式（接在「…來充電，」之後） */
-export const ELEMENT_CHARGE: Record<WuXing, string> = {
-  木: '學新東西、多接觸綠意',
-  火: '曬太陽、把成果說出來',
-  土: '固定作息、按步驟做事',
-  金: '整理環境、把界線說清楚',
-  水: '安靜思考、到水邊走走',
-}
-
-/** 白話總結用：忌神五行在日常裡的樣子 */
+/** 一句總結用：忌神五行在日常裡的樣子（接在「少碰…的」之間） */
 export const ELEMENT_DRAIN: Record<WuXing, string> = {
-  木: '同時開太多新計畫',
-  火: '熬夜和衝動決定',
-  土: '什麼都往自己身上攬',
-  金: '過度挑剔的標準',
-  水: '資訊爆量和反覆空想',
-}
-
-export interface FavorAction {
-  text: string
-  /** 對應的五行（節奏建議沒有） */
-  element: WuXing | null
-  kind: 'boost' | 'avoid' | 'rhythm'
+  木: '一直開新計畫',
+  火: '熬夜和衝動',
+  土: '什麼都往身上攬',
+  金: '過度挑剔',
+  水: '資訊爆量',
 }
 
 /** 白話總結的片段：字串或「五行＋角色」，UI 依此套五行色 */
-export type SummaryPart = string | { element: WuXing; role: '用神' | '喜神' | '忌神' }
+export type SummaryPart = string | { element: WuXing; role: FavorRole }
 
-export interface FavorSummary {
+export const SCENES = ['work', 'team', 'relation', 'daily'] as const
+export type SceneKey = (typeof SCENES)[number]
+export const SCENE_LABEL: Record<SceneKey, string> = {
+  work: '工作與產業',
+  team: '同事與合作',
+  relation: '人際與伴侶',
+  daily: '日常與環境',
+}
+
+/** 一條場景建議：粗體行動標題＋關鍵詞膠囊＋一句具體實作 */
+export interface SceneAdvice {
+  title: string
+  chips: string[]
+  tip: string
+}
+
+/**
+ * 每個五行 × 4 場景 × 多靠近（喜用）／少碰（忌）。
+ * 只寫後天可以自己調整的選擇（工作、合作對象、相處方式、環境與習慣），不談家庭出身或任何改不了的條件。
+ */
+export const SCENE_GUIDE: Record<WuXing, Record<'boost' | 'avoid', Record<SceneKey, SceneAdvice>>> = {
+  木: {
+    boost: {
+      work: { title: '找能長期累積作品、有學習資源的團隊', chips: ['教育訓練', '內容出版', '園藝景觀', '新創產品'], tip: '每季挑一件成果放進作品集，看得到自己在長大。' },
+      team: { title: '跟會帶人、願意分享的前輩共事', chips: ['資深導師', '讀書會夥伴', '長期規劃者'], tip: '每月約前輩吃一次午餐，帶一個卡住的問題去問。' },
+      relation: { title: '一起學新東西、一起長出新習慣', chips: ['一起報課', '爬山健行', '規劃旅行'], tip: '和伴侶挑一門兩人都沒學過的課，每週一起去上。' },
+      daily: { title: '讓綠意和木頭進到生活裡', chips: ['室內植物', '木質家具', '住近公園'], tip: '挑一盆好養的蕨類放在桌上，每週一固定澆水。' },
+    },
+    avoid: {
+      work: { title: '少接方向一直改的多線專案', chips: ['同時開多案', '需求天天變'], tip: '新點子先記進待辦，手上這件結案再開。' },
+      team: { title: '和什麼都想做的夥伴先講好範圍', chips: ['範圍一直擴張', '想到就加'], tip: '開工前列出這次不做的項目，雙方都看過再開始。' },
+      relation: { title: '別急著替對方規劃下一步', chips: ['給太多建議', '催進度'], tip: '對方沒開口問，先回一句「你想怎麼做？」就好。' },
+      daily: { title: '別一直加購課程和書單', chips: ['囤課程', '書單爆量'], tip: '買新課之前，先把手上那一門上過一半。' },
+    },
+  },
+  火: {
+    boost: {
+      work: { title: '找有舞台、能被看見的位置', chips: ['行銷公關', '業務簡報', '講師', '餐飲', '影音內容'], tip: '每月主動爭取一次上台報告，把成果講給大家聽。' },
+      team: { title: '找熱情、會即時回饋的夥伴', chips: ['反應快', '當面稱讚', '有活力'], tip: '開會結束前，互相講一句對方今天做得好的地方。' },
+      relation: { title: '把欣賞說出口，約去熱鬧的地方', chips: ['看展', '吃新餐廳', '直接稱讚'], tip: '這週挑一件對方做的小事，當面具體謝謝他。' },
+      daily: { title: '把光線和暖色帶進屋裡', chips: ['明亮燈光', '暖色布置', '流汗運動'], tip: '每週排一次會流汗的球類或舞蹈課。' },
+    },
+    avoid: {
+      work: { title: '避開長期靠情緒硬衝的高壓環境', chips: ['救火文化', '長期加班'], tip: '重要決定隔一晚再拍板，先寫下來給自己看。' },
+      team: { title: '和急性子的夥伴改用文字對結論', chips: ['愛搶話', '急性子'], tip: '吵起來先說「我整理一下再回你」，會後用訊息確認。' },
+      relation: { title: '吵架時別用最激動的語氣', chips: ['氣頭上回話', '翻舊帳'], tip: '火氣上來先去倒杯水，回來再接著談。' },
+      daily: { title: '晚上少辛辣、少咖啡因', chips: ['宵夜辣鍋', '下午咖啡'], tip: '下午三點以後改喝無咖啡因的茶。' },
+    },
+  },
+  土: {
+    boost: {
+      work: { title: '選制度清楚、流程穩定的公司', chips: ['營運管理', '行政人資', '不動產', '品質管理', '照護服務'], tip: '把常做的工作寫成步驟表，新同事也能照著接手。' },
+      team: { title: '跟守時、說到做到的人合作', chips: ['準時', '有步驟', '講信用'], tip: '合作一開始就約好每週固定的進度確認時間。' },
+      relation: { title: '用固定的節奏陪伴彼此', chips: ['固定約會日', '一起煮飯', '準時回訊'], tip: '跟伴侶約好每週同一天一起吃晚餐。' },
+      daily: { title: '讓家裡穩穩的、有踏實感', chips: ['大地色系', '整潔桌面', '拿手菜'], tip: '學會一道拿手菜，週末煮給自己或朋友吃。' },
+    },
+    avoid: {
+      work: { title: '別坐在雜事全往你身上堆的位置', chips: ['什麼都接', '默默扛'], tip: '每週五列出這週接到的雜事，挑兩件分給別人。' },
+      team: { title: '和只求穩的夥伴主動排檢討', chips: ['不願改變', '原地踏步'], tip: '每個月排一次檢討會，至少試一個新做法。' },
+      relation: { title: '朋友吵架不必每次都出面調停', chips: ['當和事佬', '替人收尾'], tip: '朋友來抱怨時，先問他想聽建議還是只想說說。' },
+      daily: { title: '少囤東西、少一直坐著', chips: ['囤貨', '久坐'], tip: '換季時把一年沒用過的東西整袋送出去。' },
+    },
+  },
+  金: {
+    boost: {
+      work: { title: '選講規則、重精準的工作', chips: ['財務金融', '法務合規', '工程技術', '品管稽核', '精密製造'], tip: '每件工作先寫好驗收標準，做完逐條打勾。' },
+      team: { title: '找講話直接、標準清楚的夥伴', chips: ['醜話說在前', '分工明確', '守規則'], tip: '開案時把誰負責什麼寫成一張表，大家都看得到。' },
+      relation: { title: '把期待和界線好好說開', chips: ['家事分工', '獨處時間', '說清楚'], tip: '和伴侶一起排一張家事分工表，貼在冰箱上。' },
+      daily: { title: '讓環境簡潔、物品各歸其位', chips: ['定期收納', '白色或金屬色', '重量訓練'], tip: '每週日睡前清一個抽屜，用不到的直接丟。' },
+    },
+    avoid: {
+      work: { title: '避開只看缺點的挑錯文化', chips: ['一直重做', '只扣分不加分'], tip: '標準先放到八成就交件，細節之後再修。' },
+      team: { title: '跟批評多的夥伴先約好回饋方式', chips: ['嚴格主管', '挑剔同事'], tip: '請對方每次先講一個做得好的地方，再講要改的。' },
+      relation: { title: '別用糾正代替關心', chips: ['挑毛病', '話太直'], tip: '想提醒對方之前，先說一句你看到的努力。' },
+      daily: { title: '週末別排得像軍事行程表', chips: ['行程滿檔', '對自己太嚴'], tip: '週末留半天空白，想做什麼當下再決定。' },
+    },
+  },
+  水: {
+    boost: {
+      work: { title: '選資訊流動、能彈性排程的工作', chips: ['研究分析', '顧問', '軟體資訊', '物流貿易', '旅遊'], tip: '每週留兩個不開會的時段，專心把事情想透。' },
+      team: { title: '找跨領域、視野廣的討論夥伴', chips: ['不同產業', '愛交流', '新觀點'], tip: '每季約一位不同行業的朋友，聽聽他最近在忙什麼。' },
+      relation: { title: '深聊、一起去水邊走走', chips: ['長談', '一起旅行', '海邊散步'], tip: '和伴侶排一次河堤或海邊散步，邊走邊聊近況。' },
+      daily: { title: '靠窗座位、留一個安靜角落', chips: ['通風', '安靜角落', '隨身水壺'], tip: '在家留一張靠窗的椅子，睡前在那裡放空五分鐘。' },
+    },
+    avoid: {
+      work: { title: '避開訊息一直跳出來的位置', chips: ['訊息轟炸', '資訊爆量'], tip: '工作時關掉通知，每小時集中看一次訊息。' },
+      team: { title: '和點子多不落地的夥伴寫下分工', chips: ['空談', '沒有結論'], tip: '每次討論完寫下誰、何時、做什麼，傳到群組。' },
+      relation: { title: '別在心裡自己演好幾種劇本', chips: ['反覆猜測', '已讀焦慮'], tip: '心裡有疑問，就直接問對方「你剛剛是指什麼」。' },
+      daily: { title: '少滑手機到深夜', chips: ['睡前滑社群', '資訊吃到飽'], tip: '睡前把手機放到房門外充電。' },
+    },
+  },
+}
+
+export interface SceneItem extends SceneAdvice {
+  element: WuXing
+  role: FavorRole
+}
+
+export interface SceneGuide {
+  key: SceneKey
+  label: string
+  /** 用神（與不同五行的喜神）：多靠近・補能量 */
+  boost: SceneItem[]
+  /** 忌神：少碰・減消耗 */
+  avoid: SceneItem
+  /** 其他場景底部的一句預覽 */
+  preview: string
+}
+
+export interface YongshenGuide {
   type: StrengthType
   summary: SummaryPart[]
-  heading: string
-  actions: FavorAction[]
+  scenes: SceneGuide[]
   note: string | null
 }
 
 const toType = (v: string): StrengthType => (v === '身強' || v === '身弱' ? v : '中和')
 
-export const summaryText = (parts: SummaryPart[]) => parts.map((p) => (typeof p === 'string' ? p : `${p.element}（${p.role}）`)).join('')
-
-/** 依「主用神 2 條 → 喜神 1 條 → 忌神 1 條 → 身強弱節奏 1 條」選取，去重後固定 3–5 條 */
-export function favorSummary(s: Pick<StrengthResult, 'yong' | 'xi' | 'ji' | 'verdict'>, hasTime: boolean): FavorSummary {
+/** 喜用神卡片：一句白話總結＋4 個生活場景（純規則；時辰不明加註僅供參考） */
+export function yongshenGuide(s: Pick<StrengthResult, 'yong' | 'xi' | 'ji' | 'verdict'>, hasTime: boolean): YongshenGuide {
   const type = toType(s.verdict)
-  const y = { element: s.yong, role: '用神' } as const
-  const x = { element: s.xi, role: '喜神' } as const
+  const favor: { element: WuXing; role: '用神' | '喜神' }[] = [{ element: s.yong, role: '用神' }]
+  if (s.xi !== s.yong && s.xi !== s.ji) favor.push({ element: s.xi, role: '喜神' })
+  const both: SummaryPart[] = favor.flatMap((f, i) => (i ? ['與', f] : [f]))
   const j = { element: s.ji, role: '忌神' } as const
-  const twoFavor: SummaryPart[] = s.xi === s.yong ? [y] : [y, '和', x]
-  // 白話總結固定 2–3 句：能量底色 → 用神／喜神怎麼補 → 忌神少碰什麼（V1_2 §2.2）
+  const avoid: SummaryPart[] = [`，少碰${ELEMENT_DRAIN[s.ji]}的`, j, '。']
   const summary: SummaryPart[] =
     type === '身弱'
-      ? ['你的命盤目前偏身弱，能量底子比較薄，衝刺之後容易後勁不足。最需要', ...twoFavor, `來充電提氣，${ELEMENT_CHARGE[s.yong]}最能幫你補回來。`, j, `已經夠重，再加壓容易喘不過氣；像是${ELEMENT_DRAIN[s.ji]}，能少就少。`]
+      ? ['底子偏薄、衝刺容易後勁不足，靠', ...both, '充電', ...avoid]
       : type === '身強'
-        ? ['你的命盤目前偏身強，能量底子夠足，閒下來反而容易悶。適合靠', ...twoFavor, `把多出來的力氣用出去，${ELEMENT_CHARGE[s.yong]}都是好出口。`, j, `再加只會更滿，容易變得固執或過勞；像是${ELEMENT_DRAIN[s.ji]}，要懂得收。`]
-        : ['你的命盤能量算平衡，多數時候進退有度。', ...twoFavor, `是讓你更順手的加分項，${ELEMENT_CHARGE[s.yong]}可以多安排。`, j, `多了容易打破平衡；像是${ELEMENT_DRAIN[s.ji]}，留意別過量。`]
-  const raw: FavorAction[] = [
-    { text: BOOST_ACTION[s.yong][0], element: s.yong, kind: 'boost' },
-    { text: BOOST_ACTION[s.yong][1], element: s.yong, kind: 'boost' },
-    { text: BOOST_ACTION[s.xi][0], element: s.xi, kind: 'boost' },
-    { text: AVOID_ACTION[s.ji], element: s.ji, kind: 'avoid' },
-    { text: RHYTHM_ACTION[type], element: null, kind: 'rhythm' },
-  ]
-  const seen = new Set<string>()
-  const actions = raw.filter((a) => (seen.has(a.text) ? false : (seen.add(a.text), true))).slice(0, 5)
-  return { type, summary, heading: ACTION_HEADING[type], actions, note: hasTime ? null : UNKNOWN_TIME_NOTE }
+        ? ['底子夠足、閒下來反而悶，靠', ...both, '把多的力氣用出去', ...avoid]
+        : ['能量大致平衡，多安排', ...both, '當加分項', ...avoid]
+  const scenes = SCENES.map((key) => ({
+    key,
+    label: SCENE_LABEL[key],
+    boost: favor.map((f) => ({ ...f, ...SCENE_GUIDE[f.element].boost[key] })),
+    avoid: { ...j, ...SCENE_GUIDE[s.ji].avoid[key] },
+    preview: SCENE_GUIDE[s.yong].boost[key].title,
+  }))
+  return { type, summary, scenes, note: hasTime ? null : UNKNOWN_TIME_NOTE }
 }
 
-/** 白話總結的句數（以「。！？」斷句），測試與 UI 共用 */
+/** 以「。！？」斷句 */
 export const sentencesOf = (text: string): string[] =>
   text
     .split(/(?<=[。！？])/)
     .map((x) => x.trim())
     .filter(Boolean)
-
-/* ───────────── v1.2.1：喜用神／忌神的後天生活對應 ───────────── */
-
-export const LIFE_FACETS = ['work', 'partner', 'relation', 'daily'] as const
-export type LifeFacet = (typeof LIFE_FACETS)[number]
-export const LIFE_FACET_LABEL: Record<LifeFacet, string> = {
-  work: '適合的工作與產業方向',
-  partner: '適合共事的同事與合作夥伴',
-  relation: '人際與伴侶相處的互補提示',
-  daily: '日常環境與小選擇',
-}
-
-/**
- * 每個五行 × 4 面向 × 補（喜用）／避（忌）。
- * 只寫後天可以自己調整的選擇（工作、合作對象、相處方式、環境與習慣），不談家庭出身或任何改不了的條件。
- */
-export const LIFE_GUIDE: Record<WuXing, Record<'boost' | 'avoid', Record<LifeFacet, string>>> = {
-  木: {
-    boost: {
-      work: '適合能持續成長、累積作品的行業，例如教育訓練、內容出版、園藝景觀、新創產品；挑有學習資源的團隊。',
-      partner: '找願意分享知識、有長期規劃的同事合作，跟會帶新人的前輩共事最能拉你一把。',
-      relation: '跟伴侶或朋友一起報課、爬山、規劃旅行，一起「長出新東西」的相處最能補你的元氣。',
-      daily: '座位和家裡多放植物、選木質家具，挑住處時離公園近一點，早上走一段路再進辦公室。',
-    },
-    avoid: {
-      work: '少接一次開好幾條戰線、方向一直改的專案；新點子先排隊，手上的做完再開。',
-      partner: '跟野心很大、什麼都想做的夥伴合作時，先講好範圍和先後順序，免得被拖著一起擴張。',
-      relation: '別急著替身邊的人規劃下一步，對方沒問就先聽；相處裡給彼此留一點各自的空間。',
-      daily: '書單和課程別一直加購，買新的之前先把手上那一門上完。',
-    },
-  },
-  火: {
-    boost: {
-      work: '適合需要表達與曝光的工作，例如行銷公關、業務簡報、講師、餐飲、影音內容；有舞台的位置最能讓你發光。',
-      partner: '找熱情、反應快、會給即時回饋的夥伴，跟願意當面稱讚人的主管共事比較有幹勁。',
-      relation: '主動約伴侶或朋友去熱鬧的地方吃飯看展，把欣賞直接說出口，關係會更熱絡。',
-      daily: '室內燈光調亮一點、多用暖色系，運動挑會流汗的快走、舞蹈或球類。',
-    },
-    avoid: {
-      work: '避開長期高壓、靠情緒硬衝的環境；重要決定隔一晚再拍板。',
-      partner: '跟脾氣急、愛搶話的夥伴合作時，約好用文字確認結論，別在氣頭上爭。',
-      relation: '起爭執時先暫停一下再回話，重要的事別用激動的語氣講。',
-      daily: '晚餐少辛辣、下午之後不碰咖啡，睡前一小時把螢幕亮度調低。',
-    },
-  },
-  土: {
-    boost: {
-      work: '適合重視穩定與流程的工作，例如營運管理、行政人資、不動產、品質管理、照護服務；制度清楚的公司最能讓你安心。',
-      partner: '找守時、說到做到、做事有步驟的夥伴合作，跟這種人一起推進最讓你放心。',
-      relation: '跟伴侶或朋友約固定的見面時間，例如每週同一天吃飯，穩定的節奏比驚喜更能補你。',
-      daily: '環境保持整潔、多用大地色系；學幾道拿手菜或照顧一盆植物，讓生活有踏實感。',
-    },
-    avoid: {
-      work: '避開所有雜事都往你身上堆的位置；流程卡住時先找人一起拆，不要一個人悶著扛。',
-      partner: '跟只想求穩、不願改變的夥伴合作時，主動排好檢討時間，免得事情原地踏步。',
-      relation: '朋友之間的爭執不必每次都出面調停，讓他們自己談開。',
-      daily: '少久坐、少囤東西，換季時把用不到的物品清出去，空間鬆了心也跟著鬆。',
-    },
-  },
-  金: {
-    boost: {
-      work: '適合講規則與精準的工作，例如財務金融、法務合規、工程技術、品管稽核、精密製造；分工清楚的團隊最順手。',
-      partner: '找講話直接、標準清楚、會把醜話說在前面的夥伴，彼此不用猜比較省力。',
-      relation: '跟伴侶或朋友把期待和界線講清楚，例如家事怎麼分、什麼時候需要獨處，說開反而更親近。',
-      daily: '定期整理衣櫃與抽屜，收納用白色或金屬色、越簡單越好；每週排兩次重量訓練或伸展。',
-    },
-    avoid: {
-      work: '避開只看缺點、不斷挑錯的考核環境；交件先求完成，再求完美。',
-      partner: '跟要求嚴格、批評多的夥伴共事時，先約好回饋方式，例如先講做得好的地方。',
-      relation: '給意見前先說一句肯定，別用糾正代替關心。',
-      daily: '週末行程別排得像軍事表，留半天沒有目標、想做什麼就做什麼。',
-    },
-  },
-  水: {
-    boost: {
-      work: '適合需要資訊流動與思考的工作，例如研究分析、顧問、物流貿易、軟體資訊、旅遊業；能彈性安排時間的環境最適合你。',
-      partner: '找視野廣、願意交流想法、不怕討論的夥伴，跟不同領域的人合作最容易冒出新點子。',
-      relation: '跟伴侶或朋友深聊、一起旅行或去海邊走走，交換想法能讓你充飽電。',
-      daily: '辦公位置選靠窗或通風的地方，家裡留一個安靜角落，睡前在那裡放空一下。',
-    },
-    avoid: {
-      work: '避開訊息一直跳出來、資訊爆量的位置；想很久的事設一個決定期限。',
-      partner: '跟點子多但不落地的夥伴合作時，每次討論都寫下「誰、何時、做什麼」。',
-      relation: '心裡有疑問就直接問對方，不要自己在腦中演好幾種劇本。',
-      daily: '睡前把手機放到房間外充電，滑社群先設好時間上限。',
-    },
-  },
-}
-
-export interface LifeItem {
-  element: WuXing
-  role: '用神' | '喜神' | '忌神'
-  text: string
-}
-
-export interface LifeGuideFacet {
-  key: LifeFacet
-  label: string
-  /** 用神（與不同五行的喜神）怎麼補 */
-  boost: LifeItem[]
-  /** 忌神怎麼避 */
-  avoid: LifeItem
-}
-
-export interface LifeGuide {
-  facets: LifeGuideFacet[]
-  note: string | null
-}
-
-/** 喜用神／忌神 → 4 個後天生活面向（純規則；時辰不明加註僅供參考） */
-export function lifeGuide(s: Pick<StrengthResult, 'yong' | 'xi' | 'ji'>, hasTime: boolean): LifeGuide {
-  const favor: { element: WuXing; role: '用神' | '喜神' }[] = [{ element: s.yong, role: '用神' }]
-  if (s.xi !== s.yong && s.xi !== s.ji) favor.push({ element: s.xi, role: '喜神' })
-  return {
-    facets: LIFE_FACETS.map((key) => ({
-      key,
-      label: LIFE_FACET_LABEL[key],
-      boost: favor.map((f) => ({ ...f, text: LIFE_GUIDE[f.element].boost[key] })),
-      avoid: { element: s.ji, role: '忌神', text: LIFE_GUIDE[s.ji].avoid[key] },
-    })),
-    note: hasTime ? null : UNKNOWN_TIME_NOTE,
-  }
-}
 
 /* ───────────── O-5：分數顯示與時辰不明 ───────────── */
 

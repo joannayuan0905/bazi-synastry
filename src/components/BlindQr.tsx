@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { Copy, UserRound, X } from 'lucide-react'
 import QRCode from 'qrcode'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import type { BlindQrTarget, Person } from '@/lib/people'
 import { copyText } from './shared'

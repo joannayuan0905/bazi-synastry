@@ -20,12 +20,14 @@
 | `--card` / `--popover` | `#FFFFFF` | 卡片、頁首、對話框、輸入框 |
 | `--sidebar` / `--sidebar-accent` | `#F5F6F8` / `#FFFFFF` | 左側人物欄／選取列（白卡） |
 | `--foreground` | `#111827` | 主要文字 |
-| `--muted-foreground` | `#6B7280` | 次要文字、分數加減 |
+| `--muted-foreground` | `#6B7280` | 次要文字、分數加減（白卡上） |
+| `--muted-foreground-on-gray` | `#4B5563` | 淺灰表面（頁底、側欄、`bg-muted`、`bg-aside`）上的次要文字：`#6B7280` 對 `#F1F3F6`／`#F5F6F8` 只有 4.3／4.4:1，改用此色 ≥ 4.5:1。`index.css` 以 `:is(body, .bg-background, .bg-sidebar, .bg-muted, .bg-accent, .bg-secondary, .bg-aside)` 改寫 `--muted-foreground`，`.bg-card`／`.bg-popover`／`.bg-sidebar-accent` 恢復原色，元件照用 `text-muted-foreground` |
 | `--faint` | `#9CA3AF` | 柱位、五行備援小字 |
 | `--border` / `--input` | `#E2E5EB` | 1px 細框 |
 | `--divider` | `#ECEEF2` | 卡片內列與列之間的淡分隔線（`border-divider` / `divide-divider`） |
 | `--muted` / `--accent` / `--secondary` | `#F1F3F6` | hover、籤底 |
 | `--track` | `#EEF0F3` | 長條底軌 |
+| `--aside` | `#FAFAFA` | 卡片內的次要欄（喜用神「少碰・減消耗」欄，`bg-aside`） |
 | `--day-bg` / `--day-border` | `#F7F8FA` / `#C9CED6` | 日柱 |
 | `--primary` / `--primary-foreground` | `#18181B` / `#FFFFFF` | 唯一焦點：主要按鈕、分頁底線、選中籤 |
 | `--destructive` | `#B42318` | 只用在刪除確認 |
@@ -44,6 +46,8 @@
 | `--border` / `--input` | `#26282E` / `#2E3036` |
 | `--muted` / `--accent` / `--secondary` | `#1E2025` |
 | `--track` | `#24262C` |
+| `--aside` | `#141518`（介於頁底與卡片之間） |
+| `--muted-foreground-on-gray` | `#8E94A0`（深色底對比已足，與 `--muted-foreground` 相同） |
 | `--day-bg` / `--day-border` | `#1C1D22` / `#363943` |
 | `--primary` / `--primary-foreground` | `#EAECEF` / `#0E0F11`（象牙白按鈕） |
 
@@ -97,6 +101,7 @@
 - **克制警示**：分享連結提示「內含出生資料」用 2px `destructive/70` 左線＋小警示圖示＋前景色 500 字重，不用色塊、不用螢光。刪除範例人物、刪除人物一律先開 Dialog 確認。
 - **分頁**：line 變體，作用中＝600 字重＋2px 前景色底線。合盤頁最上方的「關係視角」（伴侶／工作同事／生意合夥／家人朋友）用 default 變體的 4 格等寬 segmented 按鈕，和下方「命盤合盤／流年合盤」底線分頁區分；手機 390 寬一排放得下。
 - **本命性格與天生格局**（`PersonalityCard`）：個人命盤緊接在「四柱｜五行分布」之後（v1.2.1 起第一屏是四柱與五行分布）。命理名詞列（日主字用五行色）→ 一句白話 hook（`text-lg`）→ 3 個語意化 `<section>`（桌機 3 欄、中間 1px `divider` 直線；手機 1 欄），每段底下收合「命理依據」。不做浮起小卡。
+- **喜用神（v1.3 方向 A：場景 Tabs＋關鍵詞膠囊）**：上半左邊中性灰身強弱標籤（`STATUS_TAG_CLASS`，含分數；時辰不明不給分數改顯示提示）＋ 1 句白話總結，右邊用神／喜神／忌神速查（以 1px `divider` 直線隔開，手機改上下）。下半 shadcn `Tabs`（default 變體）切換 4 個生活場景：工作與產業、同事與合作、人際與伴侶、日常與環境，一次只顯示 1 個；手機 2×2、sm 以上一排。展開區 md 以上 `grid-cols-3`：左 2 欄「多靠近・補能量」（用神＋不同五行的喜神）、右 1 欄「少碰・減消耗」（忌神，`bg-aside` 圓角區塊），手機上下堆疊。每條：五行圓點＋五行字（唯一彩色）→ 粗體行動標題 → 中性灰關鍵詞膠囊（`bg-card`＋1px `border`＋圓角 2px＋12px 前景色字）→ 一句具體實作（muted）。底部列出其他 3 個場景各一句預覽（中性外框按鈕），點擊切到該場景。膠囊、狀態標籤、Tab、預覽一律灰階。
 - **關係視角答案**：4 段問答（桌機 2×2、手機 1 欄），以 `divider` 細線分隔，不做浮起卡片；每段：問題（小字灰）→ 答案 → 可以做的事 → 收合「命理依據」。干支綜合分縮成右上角一行小字。
 - **五行共鳴分佈圖**（`ResonanceChart`）：雙人疊圖五角雷達（A＝前景色 1.5px 實線、B＝muted 1.25px `3 2` 虛線）＋木火土金水長條。盲測 `layout="side"` 一律並排、1 條長條；合盤 `layout="responsive"` 桌機並排、手機上雷達下長條，2 條長條（A 實心、B 同色 1.5px 虛線外框）。狀態標籤中性灰階（見「五行區狀態標籤」）：★黃金互補 600 前景色、踩到忌神 500 前景色，其餘 400 muted，一律 muted 灰底＋細框，不用 `destructive`。
 - **人物拖曳排序**：每列最左 `GripVertical` 把手（14px，faint → hover foreground，`cursor-grab`）。拖曳中被拖的列 60% 不透明並在新位置畫 2px 前景色插入線。篩選中隱藏把手並提示「清除篩選後可拖曳排序」。
@@ -104,6 +109,7 @@
 - **熱力矩陣**：前景色與卡片色 `color-mix` 的灰階，分數越高墨越重，深淺主題通用。
 - **流月節奏條**：緊張＝前景色、和諧＝muted、平穩＝faint，另以上下方向與文字標示。
 - **覆蓋層**：Dialog / Sheet / Drawer 讀 `--popover`，遮罩深色模式加深為 `black/50`；Toast（sonner）跟隨主題。
+- **Toast（v1.3）**：一律從 `@/lib/toast` 發出，全站共用一個 id，新的取代舊的；`TOASTER_PROPS`＝`visibleToasts: 1`、停留 2.2 秒、頂端置中（手機避開底部內容與儲存列）。
 
 ## 主題切換
 

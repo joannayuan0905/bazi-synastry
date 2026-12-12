@@ -1,9 +1,13 @@
+import { useState } from 'react'
+import { Briefcase, Heart, House, Users, type LucideIcon } from 'lucide-react'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { Chart } from '@/lib/bazi'
-import { STRENGTH_DISCLAIMER, STRENGTH_THRESHOLDS as T } from '@/lib/rules'
-import { favorSummary, lifeGuide, strengthHeadline, type LifeGuide } from '@/lib/favorGuide'
+import { STRENGTH_DISCLAIMER, STRENGTH_THRESHOLDS as T, type WuXing } from '@/lib/rules'
+import { strengthHeadline, yongshenGuide, type FavorRole, type SceneGuide, type SceneItem, type SceneKey } from '@/lib/favorGuide'
 import { analyzeStrength, type StrengthResult } from '@/lib/strength'
 import type { FavorMatch, PersonRef } from '@/lib/synastry'
-import { WX_COLOR, WX_FILL, WxChip } from './charts'
+import { cn } from '@/lib/utils'
+import { STATUS_TAG_CLASS, WX_COLOR, WX_FILL, WxChip } from './charts'
 import { Fold, Panel, SectionTitle } from './shared'
 
 const MINOR_HINT: Record<string, string> = {
@@ -40,74 +44,72 @@ function ScoreScale({ score }: { score: number }) {
   )
 }
 
-export function StrengthCard({ chart }: { chart: Chart }) {
+const ROLE_HINT: Record<FavorRole, string> = { 用神: '最需要補', 喜神: '加分項', 忌神: '已經偏多' }
+
+/** 中性灰關鍵詞膠囊：不帶五行色 */
+const CHIP_CLASS = 'inline-block rounded-sm border border-border bg-card px-2 text-xs leading-5 text-foreground'
+
+const SCENE_ICON: Record<SceneKey, LucideIcon> = { work: Briefcase, team: Users, relation: Heart, daily: House }
+
+function WxMark({ el, className }: { el: WuXing; className?: string }) {
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 font-semibold', className)}>
+      <span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full" style={{ background: WX_FILL[el] }} />
+      <span style={{ color: WX_COLOR[el] }}>{el}</span>
+    </span>
+  )
+}
+
+export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; initialScene?: SceneKey }) {
   const s = analyzeStrength(chart)
-  const guide = favorSummary(s, chart.hasTime)
+  const guide = yongshenGuide(s, chart.hasTime)
   const head = strengthHeadline(s, chart.hasTime)
   return (
     <Panel>
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
         喜用神
       </SectionTitle>
-      {/* 以容器寬度決定並排，字體放大時自動改成上下堆疊 */}
-      <div className="@container">
-        <div className="grid gap-6 @xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
-          <div>
-            <p className="text-xl font-semibold">
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:gap-8">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span data-testid="strength-verdict" className={cn(STATUS_TAG_CLASS, 'font-medium text-foreground')}>
               <Verdict s={s} />
-              {head.score !== null ? (
-                <span data-testid="strength-score" className="ml-2 align-middle text-sm font-semibold tabular text-foreground">{head.score} 分</span>
+              {head.score !== null && (
+                <>
+                  ・<span data-testid="strength-score" className="tabular">{head.score} 分</span>
+                </>
+              )}
+            </span>
+            {head.notice && (
+              <span data-testid="strength-no-score" className="text-xs text-muted-foreground">
+                {head.notice}
+              </span>
+            )}
+          </p>
+          {guide.note && <p className="mt-2 text-xs text-muted-foreground">※ {guide.note}</p>}
+          <p data-testid="favor-summary" className="mt-2 text-base leading-relaxed font-medium">
+            {guide.summary.map((p, i) =>
+              typeof p === 'string' ? (
+                <span key={i}>{p}</span>
               ) : (
-                <span data-testid="strength-no-score" className="ml-2 align-middle text-xs font-normal text-muted-foreground">{head.notice}</span>
-              )}
-            </p>
-            <dl data-testid="strength-roles" className="mt-4 space-y-3 text-sm">
-              <div>
-                <dt>
-                  <span className="font-medium">喜用神</span>
-                  <span className="text-muted-foreground">｜命盤缺少、補了會更順的能量</span>
-                </dt>
-                <dd className="mt-1 flex gap-4 text-base">
-                  <span><span className="mr-1 text-xs text-muted-foreground">用神</span><WxChip el={s.yong} className="font-medium" /></span>
-                  <span><span className="mr-1 text-xs text-muted-foreground">喜神</span><WxChip el={s.xi} /></span>
-                </dd>
-              </div>
-              <div>
-                <dt>
-                  <span className="font-medium">忌神</span>
-                  <span className="text-muted-foreground">｜已經偏多、再加容易過載的能量</span>
-                </dt>
-                <dd className="mt-1 text-base"><WxChip el={s.ji} /></dd>
-              </div>
-            </dl>
-          </div>
-          <div data-testid="favor-guide" className="min-w-0">
-            {guide.note && <p className="mb-2 text-xs text-muted-foreground">※ {guide.note}</p>}
-            <p data-testid="favor-summary" className="text-sm leading-relaxed">
-              {guide.summary.map((p, i) =>
-                typeof p === 'string' ? (
-                  <span key={i}>{p}</span>
-                ) : (
-                  <span key={i} className="mx-0.5 whitespace-nowrap font-semibold" style={{ color: WX_COLOR[p.element] }}>
-                    {p.element}
-                    <span className="text-xs font-normal text-muted-foreground">（{p.role}）</span>
-                  </span>
-                ),
-              )}
-            </p>
-            <h4 data-testid="favor-heading" className="mt-4 mb-1.5 text-sm font-semibold">{guide.heading}</h4>
-            <ul data-testid="favor-actions" className="space-y-1.5 text-sm leading-relaxed">
-              {guide.actions.map((t) => (
-                <li key={t.text} className="flex gap-2">
-                  <span aria-hidden className="mt-[0.55em] inline-block size-1.5 shrink-0 rounded-full" style={{ background: t.element ? WX_FILL[t.element] : 'var(--muted-foreground)' }} />
-                  <span className="min-w-0">{t.text}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+                <span key={i} className="mx-0.5 font-semibold" style={{ color: WX_COLOR[p.element] }}>
+                  {p.element}
+                </span>
+              ),
+            )}
+          </p>
         </div>
+        <dl data-testid="strength-roles" className="grid content-center gap-1.5 border-t border-divider pt-3 text-sm md:border-t-0 md:border-l md:pt-0 md:pl-7">
+          {([['用神', s.yong], ['喜神', s.xi], ['忌神', s.ji]] as const).map(([role, el]) => (
+            <div key={role} className="grid grid-cols-[2.75rem_auto_1fr] items-center gap-x-2">
+              <dt className="text-xs text-muted-foreground">{role}</dt>
+              <dd><WxMark el={el} className="text-base" /></dd>
+              <dd className="text-xs text-muted-foreground">{ROLE_HINT[role]}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-      <LifeGuideSection g={lifeGuide(s, chart.hasTime)} />
+      <SceneTabs scenes={guide.scenes} initial={initialScene} />
       <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
       <Fold testId="strength-details" summary="判斷依據與說明" className="mt-3">
         {head.score !== null && <ScoreScale score={head.score} />}
@@ -146,39 +148,82 @@ export function StrengthCard({ chart }: { chart: Chart }) {
   )
 }
 
-/** v1.2.1：喜用神／忌神的後天生活對應，4 個面向（桌機 2×2、手機 1 欄），以細線分隔、不做浮起小卡 */
-function LifeGuideSection({ g }: { g: LifeGuide }) {
+/** 方向 A：4 個生活場景分頁，一次只看 1 個；左 2/3 多靠近（用神＋喜神）、右 1/3 少碰（忌神），手機上下堆疊 */
+function SceneTabs({ scenes, initial }: { scenes: SceneGuide[]; initial: SceneKey }) {
+  const [active, setActive] = useState<SceneKey>(initial)
   return (
-    <section data-testid="favor-life" aria-labelledby="favor-life-title" className="mt-6 border-t pt-4">
-      <h4 id="favor-life-title" className="text-sm font-semibold">喜用神／忌神的後天生活對應</h4>
-      <p className="mt-1 text-xs text-muted-foreground">都是自己可以選、可以調整的事：多靠近喜用神，少碰忌神。</p>
-      {g.note && <p className="mt-1 text-xs text-muted-foreground">※ {g.note}</p>}
-      <div className="mt-3 grid gap-x-8 md:grid-cols-2">
-        {g.facets.map((f) => (
-          <section key={f.key} data-testid="favor-life-facet" data-facet={f.key} className="border-b border-divider py-3 last:border-b-0 md:[&:nth-last-child(2)]:border-b-0">
-            <h5 className="text-sm font-medium">{f.label}</h5>
-            <dl className="mt-1.5 space-y-1.5 text-sm leading-relaxed">
-              {f.boost.map((b) => (
-                <div key={b.element} className="grid grid-cols-[auto_1fr] gap-x-2">
-                  <dt className="whitespace-nowrap text-xs leading-6 text-muted-foreground">
-                    多靠近 <span className="font-semibold" style={{ color: WX_COLOR[b.element] }}>{b.element}</span>
-                    <span className="ml-0.5">{b.role}</span>
-                  </dt>
-                  <dd className="min-w-0">{b.text}</dd>
-                </div>
+    <Tabs data-testid="favor-scenes" value={active} onValueChange={(v) => setActive(v as SceneKey)} className="mt-5 gap-0 border-t border-divider pt-4">
+      <TabsList aria-label="生活場景" className="grid w-full grid-cols-2 group-data-horizontal/tabs:h-auto sm:flex sm:w-fit">
+        {scenes.map((sc) => {
+          const Icon = SCENE_ICON[sc.key]
+          return (
+            <TabsTrigger key={sc.key} value={sc.key} data-testid="scene-tab" data-scene={sc.key} className="h-8 px-3 text-[13px] data-active:font-semibold">
+              <Icon aria-hidden className="size-3.5" />
+              {sc.label}
+            </TabsTrigger>
+          )
+        })}
+      </TabsList>
+      {scenes.map((sc) => (
+        <TabsContent key={sc.key} value={sc.key} data-testid="scene-panel" data-scene={sc.key} className="mt-4 grid gap-4 md:grid-cols-3 md:gap-6">
+          <section data-testid="scene-boost" className="min-w-0 md:col-span-2">
+            <h4 className="text-xs text-muted-foreground">多靠近・補能量</h4>
+            <ul>
+              {sc.boost.map((it) => (
+                <SceneRow key={it.role} item={it} />
               ))}
-              <div className="grid grid-cols-[auto_1fr] gap-x-2">
-                <dt className="whitespace-nowrap text-xs leading-6 text-muted-foreground">
-                  少碰 <span className="font-semibold" style={{ color: WX_COLOR[f.avoid.element] }}>{f.avoid.element}</span>
-                  <span className="ml-0.5">忌神</span>
-                </dt>
-                <dd className="min-w-0">{f.avoid.text}</dd>
-              </div>
-            </dl>
+            </ul>
           </section>
-        ))}
+          <section data-testid="scene-avoid" className="min-w-0 rounded-md bg-aside px-4 py-3 md:col-span-1">
+            <h4 className="text-xs text-muted-foreground">少碰・減消耗</h4>
+            <ul>
+              <SceneRow item={sc.avoid} stacked />
+            </ul>
+          </section>
+        </TabsContent>
+      ))}
+      <div data-testid="scene-previews" className="mt-4 flex flex-wrap items-center gap-2 border-t border-divider pt-3 text-xs">
+        <span className="text-muted-foreground">其他場景</span>
+        {scenes
+          .filter((sc) => sc.key !== active)
+          .map((sc) => (
+            <button
+              key={sc.key}
+              type="button"
+              data-testid="scene-preview"
+              data-scene={sc.key}
+              onClick={() => setActive(sc.key)}
+              className="inline-flex max-w-full cursor-pointer items-baseline gap-1.5 rounded-sm border px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span className="shrink-0 font-medium text-foreground">{sc.label}</span>
+              <span className="min-w-0 text-muted-foreground">{sc.preview}</span>
+            </button>
+          ))}
       </div>
-    </section>
+    </Tabs>
+  )
+}
+
+/** 一條建議：五行圓點＋五行字（唯一彩色）→ 粗體行動標題 → 中性灰膠囊 → 一句具體實作 */
+function SceneRow({ item, stacked }: { item: SceneItem; stacked?: boolean }) {
+  return (
+    <li data-testid="scene-item" data-role={item.role} className={cn('grid gap-x-4 gap-y-2 border-t border-divider py-3.5 first:border-t-0', !stacked && 'sm:grid-cols-[3.5rem_minmax(0,1fr)]')}>
+      <div className={cn('flex items-baseline gap-2', !stacked && 'sm:flex-col sm:gap-0.5')}>
+        <WxMark el={item.element} className="text-lg leading-none" />
+        <span className={cn('text-xs text-muted-foreground', !stacked && 'sm:pl-3')}>{item.role}</span>
+      </div>
+      <div className="min-w-0">
+        <h5 data-testid="scene-title" className="text-[15px] leading-snug font-semibold">{item.title}</h5>
+        <ul aria-label="關鍵詞" className="mt-2 flex flex-wrap gap-1.5">
+          {item.chips.map((c) => (
+            <li key={c} data-testid="scene-chip" className={CHIP_CLASS}>
+              {c}
+            </li>
+          ))}
+        </ul>
+        <p data-testid="scene-tip" className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.tip}</p>
+      </div>
+    </li>
   )
 }
 

@@ -19,6 +19,7 @@
     --color-track: var(--track);
     --color-day: var(--day-bg);
     --color-day-border: var(--day-border);
+    --color-aside: var(--aside);
     --font-sans: 'Inter', 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -94,6 +95,11 @@
     --secondary-foreground: #111827;
     --muted: #F1F3F6;
     --muted-foreground: #6B7280;
+    /* 次要字在淺灰底（#F5F6F8／#F1F3F6／#FAFAFA）上改用較深的灰，才過 WCAG AA 4.5:1 */
+    --muted-foreground-on-card: #6B7280;
+    --muted-foreground-on-gray: #4B5563;
+    /* 卡片內的次要欄（喜用神「少碰」欄） */
+    --aside: #FAFAFA;
     --accent: #F1F3F6;
     --accent-foreground: #111827;
     --destructive: #B42318;
@@ -145,6 +151,9 @@
     --secondary-foreground: #ECEEF2;
     --muted: #1E2025;
     --muted-foreground: #8E94A0;
+    --muted-foreground-on-card: #8E94A0;
+    --muted-foreground-on-gray: #8E94A0;
+    --aside: #141518;
     --accent: #1E2025;
     --accent-foreground: #ECEEF2;
     --destructive: #E07368;
@@ -178,6 +187,14 @@
     @apply font-sans;
   }
   h1, h2, h3, h4 { letter-spacing: 0.02em; }
+}
+
+/* 淺灰表面上的次要字加深；白色表面（卡片、彈出層、選取列）恢復原本的灰 */
+:is(body, .bg-background, .bg-sidebar, .bg-muted, .bg-accent, .bg-secondary, .bg-aside) {
+  --muted-foreground: var(--muted-foreground-on-gray);
+}
+:is(.bg-card, .bg-popover, .bg-sidebar-accent) {
+  --muted-foreground: var(--muted-foreground-on-card);
 }
 
 /* 四柱天干地支字形：Noto Serif TC 600 */

@@ -2,9 +2,9 @@
  * v1.2.1 體驗優化＋QA 修正：
  *  - O-5 編輯切「時辰不明」後分數清空、顯示時辰不明狀態
  *  - 首次新增真實人物只顯示本人單盤（不自動配範例）＋新手引導
- *  - O-4 喜用神總結 2–3 句
+ *  - O-4 喜用神總結（v1.3 方向 A 起為 1 句）
  *  - 盲測同柱沖合並存的白話說明（不洩漏干支）
- *  - C-2 喜用神／忌神後天生活對應
+ *  - C-2 喜用神／忌神後天生活對應（v1.3 起改為 4 個場景分頁）
  *  - src 與 dist 文案零禁用字、零開發者用語
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -19,16 +19,7 @@ import { GAN, ZHI, computeChart } from '../src/lib/bazi'
 import { blindResult, coexistNote } from '../src/lib/blind'
 import { explainFortune } from '../src/lib/fortune'
 import { liuNianGanZhi } from '../src/lib/liunian'
-import {
-  LIFE_FACETS,
-  LIFE_GUIDE,
-  NO_TIME_SCORE_NOTE,
-  favorSummary,
-  lifeGuide,
-  sentencesOf,
-  strengthHeadline,
-  summaryText,
-} from '../src/lib/favorGuide'
+import { NO_TIME_SCORE_NOTE, SCENES, SCENE_GUIDE, sentencesOf, strengthHeadline, yongshenGuide, type SummaryPart, type YongshenGuide } from '../src/lib/favorGuide'
 import { SAMPLE_PEOPLE, onboardingHint, personViewKey, selectionAfterSave, toBirthInput, upsertPerson, type Person } from '../src/lib/people'
 import { WU_XING } from '../src/lib/rules'
 import { analyzeStrength } from '../src/lib/strength'
@@ -36,6 +27,8 @@ import { analyzePair } from '../src/lib/synastry'
 import { randomCharts } from './calibration'
 
 const now = new Date('2026-06-01')
+const summaryText = (parts: SummaryPart[]) => parts.map((p) => (typeof p === 'string' ? p : `${p.element}（${p.role}）`)).join('')
+const sceneTexts = (g: YongshenGuide) => g.scenes.flatMap((sc) => [...sc.boost, sc.avoid].flatMap((it) => [it.title, it.tip]))
 const chartOf = (p: Person) => computeChart(toBirthInput(p), now)
 const ref = (p: Person) => ({ id: p.id, name: p.name, chart: chartOf(p) })
 
@@ -150,29 +143,25 @@ describe('首次新增：只顯示本人單盤，不自動跟範例配成合盤'
   })
 })
 
-describe('O-4：喜用神白話總結 2–3 句，具體、不重複', () => {
-  it('所有身強弱 × 用喜忌組合：2–3 句，句子各不相同，且點名具體做法', () => {
+describe('O-4：喜用神白話總結 1 句，具體、點名用神與忌神', () => {
+  it('所有身強弱 × 用喜忌組合：剛好 1 句，點名用神、忌神與忌神的具體樣子', () => {
     for (const verdict of ['身弱', '身強', '中和'] as const)
       for (const yong of WU_XING)
         for (const xi of WU_XING)
           for (const ji of WU_XING) {
-            const text = summaryText(favorSummary({ yong, xi, ji, verdict }, true).summary)
-            const ss = sentencesOf(text)
-            expect(ss.length, text).toBeGreaterThanOrEqual(2)
-            expect(ss.length, text).toBeLessThanOrEqual(3)
-            expect(new Set(ss).size).toBe(ss.length)
+            const text = summaryText(yongshenGuide({ yong, xi, ji, verdict }, true).summary)
+            expect(sentencesOf(text), text).toHaveLength(1)
             expect(text).toContain(`${yong}（用神）`)
             expect(text).toContain(`${ji}（忌神）`)
+            expect(text).toMatch(/少碰.+的/)
           }
   })
 
-  it('範例人物的卡片上真的是 2–3 句', () => {
+  it('範例人物的卡片上真的是 1 句', () => {
     for (const p of SAMPLE_PEOPLE) {
       const h = renderToStaticMarkup(<StrengthCard chart={chartOf(p)} />)
       const seg = h.split('data-testid="favor-summary"')[1].split('</p>')[0].replace(/<[^>]+>/g, '')
-      const n = sentencesOf(seg).length
-      expect(n, seg).toBeGreaterThanOrEqual(2)
-      expect(n, seg).toBeLessThanOrEqual(3)
+      expect(sentencesOf(seg), seg).toHaveLength(1)
     }
   })
 })
@@ -217,9 +206,8 @@ const sentences = (texts: string[]) =>
 function threeBlocks(c: ReturnType<typeof computeChart>) {
   const s = analyzeStrength(c)
   const personality = renderToStaticMarkup(<PersonalityCard chart={c} />).replace(/<[^>]+>/g, '\n')
-  const fs = favorSummary(s, c.hasTime)
-  const lg = lifeGuide(s, c.hasTime)
-  const favor = [summaryText(fs.summary), ...fs.actions.map((a) => a.text), ...lg.facets.flatMap((f) => [...f.boost.map((b) => b.text), f.avoid.text])]
+  const g = yongshenGuide(s, c.hasTime)
+  const favor = [summaryText(g.summary), ...sceneTexts(g)]
   const health: string[] = []
   for (let y = 2018; y <= 2035; y++) health.push(explainFortune(c, liuNianGanZhi(y).ganZhi, '流年').domains.health)
   return { personality: sentences([personality]), favor: sentences(favor), health: sentences(health) }
@@ -256,39 +244,41 @@ describe('B-3：本命性格／喜用神建議／流年健康，沒有完全相�
 
 })
 
-/* ───────── C-2：喜用神／忌神後天生活對應 ───────── */
+/* ───────── C-2：喜用神／忌神後天生活對應（場景分頁） ───────── */
 
 describe('C-2：喜用神／忌神的後天生活對應', () => {
-  it('每個五行都有 4 個面向 × 補／避，非空、不重複、不出現「父母」與先天條件', () => {
+  it('每個五行都有 4 個場景 × 多靠近／少碰，非空、不重複、不出現「父母」與先天條件', () => {
     const all: string[] = []
     for (const el of WU_XING)
       for (const pol of ['boost', 'avoid'] as const)
-        for (const f of LIFE_FACETS) {
-          const t = LIFE_GUIDE[el][pol][f]
-          expect(t.length, `${el}/${pol}/${f}`).toBeGreaterThan(15)
-          expect(t).not.toMatch(/父母|爸媽|出身|家世|天生|遺傳|長相|血型|合化|加密|技術上看不到/)
-          all.push(t)
+        for (const sc of SCENES) {
+          const { title, chips, tip } = SCENE_GUIDE[el][pol][sc]
+          expect(title.length, `${el}/${pol}/${sc}`).toBeGreaterThan(5)
+          expect(tip.length, `${el}/${pol}/${sc}`).toBeGreaterThan(10)
+          expect(chips.length).toBeGreaterThanOrEqual(2)
+          expect([title, tip, ...chips].join('')).not.toMatch(/父母|爸媽|出身|家世|天生|遺傳|長相|血型|合化|加密|技術上看不到/)
+          all.push(title, tip)
         }
-    expect(all).toHaveLength(40)
-    expect(new Set(all).size).toBe(40)
+    expect(all).toHaveLength(80)
+    expect(new Set(all).size).toBe(80)
   })
 
-  it('lifeGuide：固定 4 面向，用神必列、喜神不同時另列、忌神一條；時辰不明加註', () => {
-    const g = lifeGuide({ yong: '火', xi: '木', ji: '水' }, true)
-    expect(g.facets.map((f) => f.key)).toEqual([...LIFE_FACETS])
-    for (const f of g.facets) {
+  it('yongshenGuide：固定 4 場景，用神必列、喜神不同時另列、忌神一條；時辰不明加註', () => {
+    const g = yongshenGuide({ yong: '火', xi: '木', ji: '水', verdict: '身弱' }, true)
+    expect(g.scenes.map((f) => f.key)).toEqual([...SCENES])
+    for (const f of g.scenes) {
       expect(f.boost.map((b) => b.element)).toEqual(['火', '木'])
       expect(f.avoid.element).toBe('水')
     }
     expect(g.note).toBeNull()
-    expect(lifeGuide({ yong: '火', xi: '火', ji: '水' }, false).facets[0].boost).toHaveLength(1)
-    expect(lifeGuide({ yong: '火', xi: '火', ji: '水' }, false).note).toBe('出生時辰不明，喜用神與做法僅供參考')
+    const same = yongshenGuide({ yong: '火', xi: '火', ji: '水', verdict: '身弱' }, false)
+    expect(same.scenes[0].boost).toHaveLength(1)
+    expect(same.note).toBe('出生時辰不明，喜用神與做法僅供參考')
   })
 
   it('與本命性格、流年文字零重複句（範例人物＋隨機命盤）', () => {
     for (const c of [...SAMPLE_PEOPLE.map(chartOf), ...randomCharts(40, 31)]) {
-      const s = analyzeStrength(c)
-      const life = sentences(lifeGuide(s, c.hasTime).facets.flatMap((f) => [...f.boost.map((b) => b.text), f.avoid.text]))
+      const life = sentences(sceneTexts(yongshenGuide(analyzeStrength(c), c.hasTime)))
       const personality = sentences([renderToStaticMarkup(<PersonalityCard chart={c} />).replace(/<[^>]+>/g, '\n')])
       const fortune: string[] = []
       for (let y = 2020; y <= 2032; y++) {
@@ -301,15 +291,13 @@ describe('C-2：喜用神／忌神的後天生活對應', () => {
     }
   })
 
-  it('畫面：喜用神卡片內有 4 個面向，時辰不明照舊加註', () => {
+  it('畫面：喜用神卡片有 4 個場景分頁，時辰不明照舊加註', () => {
     const h = renderToStaticMarkup(<StrengthCard chart={chartOf(SAMPLE_PEOPLE[0])} />)
-    expect(h).toContain('喜用神／忌神的後天生活對應')
-    expect((h.match(/data-testid="favor-life-facet"/g) ?? []).length).toBe(4)
-    for (const label of ['適合的工作與產業方向', '適合共事的同事與合作夥伴', '人際與伴侶相處的互補提示', '日常環境與小選擇']) expect(h).toContain(label)
+    expect((h.match(/data-testid="scene-tab"/g) ?? []).length).toBe(4)
+    for (const label of ['工作與產業', '同事與合作', '人際與伴侶', '日常與環境']) expect(h).toContain(label)
     expect(h).not.toContain('父母')
     const n = renderToStaticMarkup(<StrengthCard chart={chartOf(SAMPLE_PEOPLE[2])} />)
-    const life = n.split('data-testid="favor-life"')[1]
-    expect(life).toContain('出生時辰不明，喜用神與做法僅供參考')
+    expect(n).toContain('出生時辰不明，喜用神與做法僅供參考')
   })
 })
 
