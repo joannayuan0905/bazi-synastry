@@ -3,6 +3,7 @@ import { buildSinglePrompt } from '@/lib/prompt'
 import type { PersonRef } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
 import { ElementBars } from './charts'
+import { StrengthCard } from './StrengthCard'
 import { ChartMeta, CopyPromptButton, Panel, PillarTable, SectionTitle, Warnings } from './shared'
 
 export function SingleView({ person }: { person: PersonRef }) {
@@ -39,6 +40,8 @@ export function SingleView({ person }: { person: PersonRef }) {
           </details>
         </Panel>
       </div>
+
+      <StrengthCard chart={chart} />
 
       <Panel>
         <SectionTitle

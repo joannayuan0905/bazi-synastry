@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { computeChart, type BirthInput } from '../src/lib/bazi'
-import { SCORE_BASELINE, CATEGORY_CAPS } from '../src/lib/rules'
+import { SCORE_BASELINE, CATEGORY_CAPS, FAVOR_WEIGHTS } from '../src/lib/rules'
+import { analyzeStrength } from '../src/lib/strength'
 import { analyzeGroup, analyzePair, type PersonRef } from '../src/lib/synastry'
-import { buildGroupPrompt, buildPairPrompt } from '../src/lib/prompt'
+import { buildGroupPrompt, buildPairPrompt, buildSinglePrompt } from '../src/lib/prompt'
+import { randomCharts, scoreStats } from './calibration'
 
 const base: BirthInput = {
   date: '2000-01-01', time: '12:00', timeUnknown: false, gender: 'male',
@@ -83,6 +85,59 @@ describe('合盤規則', () => {
   })
 })
 
+describe('喜用神互補（分數明細）', () => {
+  const a = person('小安', { date: '1992-05-12', time: '08:30', gender: 'female' })
+  const b = person('阿哲', { date: '1990-11-03', time: '23:20' })
+
+  it('對方偏旺的五行為自己的用神／喜神加分、忌神扣分，明細寫明誰補誰', () => {
+    for (const [x, y] of [[a, b], [jiaZi, gengWu], [jiSi, gengWu], [jiaZi, jiSi]] as const) {
+      const r = analyzePair(x, y)
+      for (const m of r.favorMatches) {
+        const giver = m.giver === x.name ? x : y
+        const recv = m.receiver === x.name ? x : y
+        expect(giver.chart.strong).toContain(m.element)
+        expect(analyzeStrength(recv.chart).roles[m.element]).toBe(m.role)
+        const expected = m.role === '用神' ? FAVOR_WEIGHTS.givesYong : m.role === '喜神' ? FAVOR_WEIGHTS.givesXi : FAVOR_WEIGHTS.givesJi
+        expect(m.points).toBe(expected)
+      }
+      const fav = r.items.filter((i) => i.kind === 'favor')
+      expect(fav).toHaveLength(r.favorMatches.length)
+    }
+  })
+
+  it('範例：阿哲命局旺水，補小安的喜神（+3），文字格式固定', () => {
+    const r = analyzePair(a, b)
+    expect(r.items.map((i) => i.text)).toContain(`+${FAVOR_WEIGHTS.givesXi} 喜用互補（阿哲補小安的喜神：水）`)
+  })
+
+  it('分數明細決定性：所有範例配對兩次計算的明細文字、分數完全一致', () => {
+    for (const [x, y] of [[a, b], [jiaZi, gengWu], [jiSi, gengWu]] as const) {
+      const r1 = analyzePair(x, y)
+      const r2 = analyzePair(x, y)
+      expect(r2.items).toEqual(r1.items)
+      expect(r2.favorMatches).toEqual(r1.favorMatches)
+      expect(analyzePair(y, x).score).toBe(r1.score)
+    }
+  })
+
+  it('喜用互補、忌神加重有類別上限', () => {
+    expect(CATEGORY_CAPS['喜用互補']).toBeGreaterThan(0)
+    expect(CATEGORY_CAPS['忌神加重']).toBeGreaterThan(0)
+  })
+})
+
+describe('分數校準（固定種子隨機配對）', () => {
+  it('120 人兩兩配對：平均 60–70，八成以上落在 50–80', () => {
+    const s = scoreStats(randomCharts(120, 20260101))
+    expect(s.scores).toHaveLength(7140)
+    expect(s.mean).toBeGreaterThanOrEqual(60)
+    expect(s.mean).toBeLessThanOrEqual(70)
+    expect(s.within50to80).toBeGreaterThanOrEqual(0.8)
+    expect(s.p5).toBeGreaterThanOrEqual(45)
+    expect(s.p95).toBeLessThanOrEqual(88)
+  })
+})
+
 describe('群組', () => {
   it('N×N 矩陣對稱、對角為空、角色與五行加總', () => {
     const g = analyzeGroup([jiaZi, jiSi, gengWu])
@@ -103,5 +158,17 @@ describe('群組', () => {
     const pp = buildPairPrompt(g.pairs[0])
     expect(pp).toContain('參考契合度')
     expect(pp).toContain(g.pairs[0].items[0].text)
+    expect(p).toContain('自動喜用神')
+  })
+
+  it('三種 Prompt 都含喜用神；雙人 Prompt 選了流年時加入流年與流月重點', () => {
+    expect(buildSinglePrompt(jiaZi)).toContain('自動喜用神（規則推算）')
+    expect(buildSinglePrompt(jiaZi)).toContain('用神')
+    const r = analyzePair(jiaZi, jiSi)
+    expect(buildPairPrompt(r)).not.toContain('流年合盤')
+    const withYear = buildPairPrompt(r, 2027)
+    expect(withYear).toContain('2027 丁未年 流年合盤')
+    expect(withYear).toContain('今年相處節奏提醒')
+    expect(withYear).toContain('壬寅月')
   })
 })

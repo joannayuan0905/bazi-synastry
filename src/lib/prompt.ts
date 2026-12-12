@@ -1,5 +1,8 @@
 import { PILLAR_LABEL, fmtLocal, pillarString, type Chart } from './bazi'
-import { ELEMENT_WEIGHT_NOTE, SCORE_DISCLAIMER, WU_XING } from './rules'
+import { monthAdvice, personYearText, yearRhythm } from './explanations'
+import { TONE_LABEL, analyzePairYear, liuYueTitle } from './liunian'
+import { ELEMENT_WEIGHT_NOTE, SCORE_DISCLAIMER, STRENGTH_DISCLAIMER, WU_XING } from './rules'
+import { analyzeStrength, strengthSummary } from './strength'
 import type { GroupResult, PairResult, PersonRef } from './synastry'
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
@@ -25,6 +28,10 @@ function chartBlock(p: PersonRef, gender: string): string {
   lines.push(`- 五行占比：${WU_XING.map((k) => `${k} ${pct(c.shares[k])}`).join('、')}`)
   if (c.weak.length) lines.push(`- 偏弱：${c.weak.join('、')}`)
   if (c.strong.length) lines.push(`- 偏旺：${c.strong.join('、')}`)
+  const st = analyzeStrength(c)
+  lines.push(`- 自動喜用神（規則推算）：${strengthSummary(st)}`)
+  for (const step of st.steps) lines.push(`  - ${step.title}：${step.detail}`)
+  for (const n of st.notes) lines.push(`  - 註：${n}`)
   const yun = c.yun
   lines.push(
     `- 大運：${yun.forward ? '順行' : '逆行'}，約 ${yun.startYear} 年 ${yun.startMonth} 個月後起運（${yun.startSolar}）${yun.approximate ? '，時辰不明為估算' : ''}`,
@@ -43,12 +50,34 @@ function pairBlock(r: PairResult): string {
   lines.push(`- 日支（夫妻宮）：${r.spouseNotes.join('；')}`)
   if (r.complements.length)
     lines.push(`- 五行互補：${r.complements.map((c) => `${c.giver} 補 ${c.receiver} 的${c.element}`).join('、')}`)
+  if (r.favorMatches.length)
+    lines.push(`- 喜用神互補：${r.favorMatches.map((m) => `${m.giver} 命局旺${m.element}，${m.role === '忌神' ? `是 ${m.receiver} 的忌神` : `補 ${m.receiver} 的${m.role}`}`).join('；')}`)
   lines.push(`- 分數明細（基準 ${r.baseline}）：`)
   for (const it of r.items) lines.push(`  - ${it.text}`)
   return lines.join('\n')
 }
 
 const INSTRUCTIONS = `請以溫和、具體、不宿命論的方式解讀，避免絕對化的吉凶斷語；若資料不足（例如時辰不明）請說明限制。`
+const STRENGTH_NOTE = `注意：${STRENGTH_DISCLAIMER}；請以你的專業判斷覆核命盤中的「自動喜用神」，若看法不同請說明理由。`
+
+/** 雙人流年與流月重點 */
+export function yearBlock(r: PairResult, year: number): string {
+  const y = analyzePairYear(r.a, r.b, year)
+  const lines = [`## ${year} ${y.gz.ganZhi}年 流年合盤（整體節奏：${TONE_LABEL[y.tone]}）`]
+  for (const p of [y.a, y.b]) {
+    const t = personYearText(p, y.gz.gan)
+    lines.push(`- ${p.name}：${t.theme}${t.favor}`)
+    for (const h of p.hits) lines.push(`  - ${h.text}${h.focus ? `（${h.focus}）` : ''}`)
+  }
+  lines.push('', '### 今年相處節奏提醒（規則摘要）')
+  for (const l of yearRhythm(y)) lines.push(`- ${l}`)
+  lines.push('', '### 流月（節氣月，北京時間交節）')
+  for (const m of y.months) {
+    const mark = m.tone === 'steady' ? '' : `【${TONE_LABEL[m.tone]}】`
+    lines.push(`- ${liuYueTitle(m)}・${m.jie}起 ${mark}${m.tone === 'steady' ? '' : monthAdvice(m)}`.trimEnd())
+  }
+  return lines.join('\n')
+}
 
 export function buildSinglePrompt(p: PersonRef): string {
   return [
@@ -57,6 +86,8 @@ export function buildSinglePrompt(p: PersonRef): string {
     '你是一位熟悉子平八字的命理老師。請根據以下排盤資料，說明此人的日主特質、五行強弱與喜用方向、十神結構反映的性格與處事風格，以及目前大運與流年的重點提醒。',
     INSTRUCTIONS,
     '',
+    STRENGTH_NOTE,
+    '',
     '## 命盤',
     chartBlock(p, genderText(p.chart)),
     '',
@@ -64,13 +95,15 @@ export function buildSinglePrompt(p: PersonRef): string {
   ].join('\n')
 }
 
-export function buildPairPrompt(r: PairResult): string {
+export function buildPairPrompt(r: PairResult, year?: number): string {
   return [
     '# 八字合盤解讀請求',
     '',
     `你是一位熟悉子平八字的命理老師。請根據兩人命盤與干支互動，分析相處模式、彼此的吸引與摩擦點、溝通建議。`,
     INSTRUCTIONS,
     `注意：下方「參考契合度」${SCORE_DISCLAIMER}，請勿把它當作結論。`,
+    STRENGTH_NOTE,
+    year ? `也請針對 ${year} 年的流年與流月，給兩人具體的相處節奏建議。` : '',
     '',
     '## 個人命盤',
     chartBlock(r.a, genderText(r.a.chart)),
@@ -79,6 +112,7 @@ export function buildPairPrompt(r: PairResult): string {
     '',
     '## 兩人互動',
     pairBlock(r),
+    ...(year ? ['', yearBlock(r, year)] : []),
   ].join('\n')
 }
 
@@ -89,6 +123,7 @@ export function buildGroupPrompt(g: GroupResult): string {
     `你是一位熟悉子平八字的命理老師。以下是 ${g.members.length} 人的命盤、兩兩干支互動與群組五行。請分析群組整體氣場、各人適合的角色、容易合作與需要磨合的組合，並給出具體相處建議。`,
     INSTRUCTIONS,
     `注意：「參考契合度」${SCORE_DISCLAIMER}；角色標籤為趣味參考。`,
+    STRENGTH_NOTE,
     '',
     '## 個人命盤',
     ...g.members.flatMap((m) => [chartBlock(m, genderText(m.chart)), '']),

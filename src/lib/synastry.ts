@@ -1,7 +1,10 @@
 import { PILLAR_LABEL, emptyElements, tenGod, tenGodGroupCounts, type Chart, type Pillar } from './bazi'
+import { TRINES, branchRelations, stemRelations, type RelationType } from './relations'
+import { analyzeStrength, type FavorRole } from './strength'
 import {
   CATEGORY_CAPS,
   DAY_MASTER_TEN_GOD_POINTS,
+  FAVOR_WEIGHTS,
   GROUP_ROLES,
   SCORE_BASELINE,
   STRONG_SHARE,
@@ -12,38 +15,23 @@ import {
   type WuXing,
 } from './rules'
 
-/* ───────────── 關係表 ───────────── */
-
-const STEM_COMBOS: [string, string, WuXing][] = [
-  ['甲', '己', '土'], ['乙', '庚', '金'], ['丙', '辛', '水'], ['丁', '壬', '木'], ['戊', '癸', '火'],
-]
-const STEM_CLASHES: [string, string][] = [['甲', '庚'], ['乙', '辛'], ['丙', '壬'], ['丁', '癸']]
-const SIX_COMBOS: [string, string][] = [['子', '丑'], ['寅', '亥'], ['卯', '戌'], ['辰', '酉'], ['巳', '申'], ['午', '未']]
-const SIX_CLASHES: [string, string][] = [['子', '午'], ['丑', '未'], ['寅', '申'], ['卯', '酉'], ['辰', '戌'], ['巳', '亥']]
-const SIX_HARMS: [string, string][] = [['子', '未'], ['丑', '午'], ['寅', '巳'], ['卯', '辰'], ['申', '亥'], ['酉', '戌']]
-const PUNISH_PAIRS: [string, string, string][] = [
-  ['寅', '巳', '無恩之刑'], ['巳', '申', '無恩之刑'], ['寅', '申', '無恩之刑'],
-  ['丑', '戌', '恃勢之刑'], ['戌', '未', '恃勢之刑'], ['丑', '未', '恃勢之刑'],
-  ['子', '卯', '無禮之刑'],
-]
-const SELF_PUNISH = ['辰', '午', '酉', '亥']
-const TRINES: { set: [string, string, string]; el: WuXing }[] = [
-  { set: ['申', '子', '辰'], el: '水' },
-  { set: ['亥', '卯', '未'], el: '木' },
-  { set: ['寅', '午', '戌'], el: '火' },
-  { set: ['巳', '酉', '丑'], el: '金' },
-]
-
-const pairIn = (list: [string, string, ...unknown[]][], a: string, b: string) =>
-  list.find(([x, y]) => (x === a && y === b) || (x === b && y === a))
-
 /* ───────────── 型別 ───────────── */
 
-export type RelationKind = 'combo' | 'clash' | 'harm' | 'punish' | 'complement' | 'lack' | 'tengod' | 'cap'
+export type RelationKind = 'combo' | 'clash' | 'harm' | 'punish' | 'complement' | 'lack' | 'tengod' | 'favor' | 'cap'
+
+/** 每一條明細對應的規則類型；白話文案（explanations.ts）以此為鍵 */
+export const RULE_KEYS = ['dayMaster', ...(['stemCombo', 'stemClash', 'sixCombo', 'halfTrine', 'trine', 'clash', 'harm', 'punish'] satisfies RelationType[]), 'complement', 'sharedLack', 'favorYong', 'favorXi', 'favorJi'] as const
+export type RuleKey = (typeof RULE_KEYS)[number]
 
 export interface ScoreItem {
   category: string
   kind: RelationKind
+  /** 規則類型（封頂調整為 null） */
+  rule: RuleKey | null
+  /** 日主互看的十神、相刑的種類等細節，用於挑選白話文案 */
+  detail?: string
+  /** 五行互補／喜用互補涉及的五行 */
+  element?: WuXing
   points: number
   /** 例如「甲己合」 */
   label: string
@@ -75,6 +63,16 @@ export interface ComplementItem {
   receiver: string
 }
 
+export interface FavorMatch {
+  element: WuXing
+  /** 命局此五行偏旺的一方 */
+  giver: string
+  /** 喜用（或忌）是這一方的 */
+  receiver: string
+  role: Extract<FavorRole, '用神' | '喜神' | '忌神'>
+  points: number
+}
+
 export interface PairResult {
   a: PersonRef
   b: PersonRef
@@ -84,6 +82,7 @@ export interface PairResult {
   items: ScoreItem[]
   dayMaster: { ab: DayMasterView; ba: DayMasterView }
   complements: ComplementItem[]
+  favorMatches: FavorMatch[]
   sharedLack: WuXing[]
   spouseNotes: string[]
 }
@@ -112,65 +111,53 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
   const ba = view(b, a)
   for (const v of [ab, ba]) {
     if (v.points !== 0)
-      push({ category: '日主互看', kind: 'tengod', points: v.points, label: `${v.from}看${v.to}為${v.tenGod}`, where: '', spouse: false })
+      push({ category: '日主互看', kind: 'tengod', rule: 'dayMaster', detail: v.tenGod, points: v.points, label: `${v.from}看${v.to}為${v.tenGod}`, where: '', spouse: false })
   }
 
   // 2. 天干
+  const KIND: Record<RelationType, RelationKind> = {
+    stemCombo: 'combo', stemClash: 'clash', sixCombo: 'combo', halfTrine: 'combo', trine: 'combo', clash: 'clash', harm: 'harm', punish: 'punish',
+  }
+  const STEM_PTS = {
+    stemCombo: { cat: ['天干五合', '日干五合'], pts: [W.stemCombo, W.stemComboDay] },
+    stemClash: { cat: ['天干相沖', '日干相沖'], pts: [W.stemClash, W.stemClashDay] },
+  } as const
   for (const pa of a.chart.pillars) {
     for (const pb of b.chart.pillars) {
       const isDay = pa.key === 'day' && pb.key === 'day'
-      const combo = pairIn(STEM_COMBOS, pa.gan, pb.gan)
-      if (combo) {
-        push({
-          category: isDay ? '日干五合' : '天干五合',
-          kind: 'combo',
-          points: isDay ? W.stemComboDay : W.stemCombo,
-          label: `${combo[0]}${combo[1]}合化${combo[2]}`,
-          where: where(a, pa, b, pb, '干'),
-          spouse: isDay,
-        })
-      }
-      const clash = pairIn(STEM_CLASHES, pa.gan, pb.gan)
-      if (clash) {
-        push({
-          category: isDay ? '日干相沖' : '天干相沖',
-          kind: 'clash',
-          points: isDay ? W.stemClashDay : W.stemClash,
-          label: `${clash[0]}${clash[1]}沖`,
-          where: where(a, pa, b, pb, '干'),
-          spouse: isDay,
-        })
+      for (const rel of stemRelations(pa.gan, pb.gan)) {
+        const cfg = STEM_PTS[rel.type as keyof typeof STEM_PTS]
+        const i = isDay ? 1 : 0
+        push({ category: cfg.cat[i], kind: KIND[rel.type], rule: rel.type, points: cfg.pts[i], label: rel.label, where: where(a, pa, b, pb, '干'), spouse: isDay })
       }
     }
   }
 
   // 3. 地支兩兩
+  const BRANCH_PTS = {
+    sixCombo: { cat: ['地支六合', '日支六合'], pts: [W.branchSixCombo, W.branchSixComboSpouse] },
+    halfTrine: { cat: ['地支半合', '日支半合'], pts: [W.branchHalfTrine, W.branchHalfTrineSpouse] },
+    clash: { cat: ['地支六沖', '日支六沖'], pts: [W.branchClash, W.branchClashSpouse] },
+    harm: { cat: ['地支六害', '日支六害'], pts: [W.branchHarm, W.branchHarmSpouse] },
+    punish: { cat: ['地支相刑', '日支相刑'], pts: [W.branchPunish, W.branchPunishSpouse] },
+  } as const
   for (const pa of a.chart.pillars) {
     for (const pb of b.chart.pillars) {
       const sp = pa.key === 'day' && pb.key === 'day'
-      const w = where(a, pa, b, pb, '支')
-      const zz = `${pa.zhi}${pb.zhi}`
-      const six = pairIn(SIX_COMBOS, pa.zhi, pb.zhi)
-      if (six)
-        push({ category: sp ? '日支六合' : '地支六合', kind: 'combo', points: sp ? W.branchSixComboSpouse : W.branchSixCombo, label: `${zz}合`, where: w, spouse: sp })
-      const trine = TRINES.find((t) => t.set.includes(pa.zhi) && t.set.includes(pb.zhi) && pa.zhi !== pb.zhi)
-      if (trine && (pa.zhi === trine.set[1] || pb.zhi === trine.set[1]))
-        push({ category: sp ? '日支半合' : '地支半合', kind: 'combo', points: sp ? W.branchHalfTrineSpouse : W.branchHalfTrine, label: `${zz}半合${trine.el}局`, where: w, spouse: sp })
-      if (pairIn(SIX_CLASHES, pa.zhi, pb.zhi))
-        push({ category: sp ? '日支六沖' : '地支六沖', kind: 'clash', points: sp ? W.branchClashSpouse : W.branchClash, label: `${zz}沖`, where: w, spouse: sp })
-      if (pairIn(SIX_HARMS, pa.zhi, pb.zhi))
-        push({ category: sp ? '日支六害' : '地支六害', kind: 'harm', points: sp ? W.branchHarmSpouse : W.branchHarm, label: `${zz}害`, where: w, spouse: sp })
-      const pun = pairIn(PUNISH_PAIRS, pa.zhi, pb.zhi)
-      const selfPun = pa.zhi === pb.zhi && SELF_PUNISH.includes(pa.zhi)
-      if (pun || selfPun)
+      for (const rel of branchRelations(pa.zhi, pb.zhi)) {
+        const cfg = BRANCH_PTS[rel.type as keyof typeof BRANCH_PTS]
+        const i = sp ? 1 : 0
         push({
-          category: sp ? '日支相刑' : '地支相刑',
-          kind: 'punish',
-          points: sp ? W.branchPunishSpouse : W.branchPunish,
-          label: selfPun ? `${zz}自刑` : `${zz}刑・${pun![2]}`,
-          where: w,
+          category: cfg.cat[i],
+          kind: KIND[rel.type],
+          rule: rel.type,
+          detail: rel.punish,
+          points: cfg.pts[i],
+          label: rel.label,
+          where: where(a, pa, b, pb, '支'),
           spouse: sp,
         })
+      }
     }
   }
 
@@ -184,7 +171,7 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
     const aHas = t.set.some((z) => aZ.has(z))
     const bHas = t.set.some((z) => bZ.has(z))
     if (all && !aOnly && !bOnly && aHas && bHas)
-      push({ category: '地支三合', kind: 'combo', points: W.branchTrine, label: `${t.set.join('')}三合${t.el}局`, where: '兩人地支合力', spouse: false })
+      push({ category: '地支三合', kind: 'combo', rule: 'trine', points: W.branchTrine, label: `${t.set.join('')}三合${t.el}局`, where: '兩人地支合力', spouse: false })
   }
 
   // 5. 五行互補與同缺
@@ -198,11 +185,38 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
     if (aw < WEAK_SHARE && bw < WEAK_SHARE) sharedLack.push(el)
   }
   for (const c of complements)
-    push({ category: '五行互補', kind: 'complement', points: W.elementComplement, label: `${c.giver} 補 ${c.receiver} 的${c.element}`, where: '', spouse: false })
+    push({ category: '五行互補', kind: 'complement', rule: 'complement', element: c.element, points: W.elementComplement, label: `${c.giver} 補 ${c.receiver} 的${c.element}`, where: '', spouse: false })
   for (const el of sharedLack)
-    push({ category: '五行同缺', kind: 'lack', points: W.elementSharedLack, label: `兩人的${el}都偏弱`, where: '', spouse: false })
+    push({ category: '五行同缺', kind: 'lack', rule: 'sharedLack', element: el, points: W.elementSharedLack, label: `兩人的${el}都偏弱`, where: '', spouse: false })
 
-  // 6. 類別上限
+  // 6. 喜用神互補：對方命局偏旺的五行，恰為自己的用神／喜神（加分）或忌神（小幅扣分）
+  const favorMatches: FavorMatch[] = []
+  for (const [giver, receiver] of [[b, a], [a, b]] as const) {
+    const st = analyzeStrength(receiver.chart)
+    for (const el of giver.chart.strong) {
+      const role = st.roles[el]
+      if (role === '用神' || role === '喜神' || role === '忌神') {
+        const points = role === '用神' ? FAVOR_WEIGHTS.givesYong : role === '喜神' ? FAVOR_WEIGHTS.givesXi : FAVOR_WEIGHTS.givesJi
+        favorMatches.push({ element: el, giver: giver.name, receiver: receiver.name, role, points })
+      }
+    }
+  }
+  for (const m of favorMatches) {
+    const good = m.role !== '忌神'
+    push({
+      category: good ? '喜用互補' : '忌神加重',
+      kind: 'favor',
+      rule: m.role === '用神' ? 'favorYong' : m.role === '喜神' ? 'favorXi' : 'favorJi',
+      detail: m.role,
+      element: m.element,
+      points: m.points,
+      label: good ? `${m.giver}補${m.receiver}的${m.role}：${m.element}` : `${m.giver}的旺${m.element}是${m.receiver}的忌神`,
+      where: '',
+      spouse: false,
+    })
+  }
+
+  // 7. 類別上限
   const items: ScoreItem[] = []
   const byCat = new Map<string, ScoreItem[]>()
   for (const it of raw) {
@@ -219,6 +233,7 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
       items.push({
         category: cat,
         kind: 'cap',
+        rule: null,
         points: adj,
         label: `${cat}合計 ${fmtPts(sum)}，上限 ±${cap}`,
         where: '',
@@ -247,6 +262,7 @@ export function analyzePair(a: PersonRef, b: PersonRef): PairResult {
     items,
     dayMaster: { ab, ba },
     complements,
+    favorMatches,
     sharedLack,
     spouseNotes,
   }

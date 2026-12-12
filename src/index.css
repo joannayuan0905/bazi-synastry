@@ -13,6 +13,7 @@
     --color-ink: var(--ink);
     --color-cinnabar: var(--cinnabar);
     --color-jade: var(--jade);
+    --color-indigo-ink: var(--indigo-ink);
     --color-wx-wood: #3f8a5a;
     --color-wx-fire: #c4502f;
     --color-wx-earth: #c29a2c;
@@ -64,6 +65,8 @@
     --ink: oklch(0.24 0.01 60);
     --cinnabar: oklch(0.55 0.13 32);
     --jade: oklch(0.52 0.06 160);
+    /* 流月節奏條「和諧」端：與朱紅通過色盲分離檢查（protan ΔE 12.7） */
+    --indigo-ink: oklch(0.5 0.11 230);
     --background: oklch(0.972 0.012 85);
     --foreground: oklch(0.24 0.01 60);
     --card: oklch(0.987 0.008 85);
