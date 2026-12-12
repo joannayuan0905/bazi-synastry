@@ -1,4 +1,7 @@
+import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { elementTrait } from '@/lib/elementTraitCopy'
 import { radarPoint, radarPolygon, radarRing, type ResonanceBarRow, type ResonanceSeries } from '@/lib/resonance'
 import { STRONG_SHARE, WEAK_SHARE, WU_XING, type WuXing } from '@/lib/rules'
 
@@ -22,28 +25,51 @@ export function WxChip({ el, className }: { el: WuXing; className?: string }) {
   )
 }
 
-/** 單人五行長條：每條直接標字與百分比，偏弱／偏旺另以文字標示 */
+/** 單人五行長條：每條標字、百分比與偏旺／偏弱／均衡，整列可點開白話性格說明（預設收合） */
 export function ElementBars({ shares, scores }: { shares: Record<WuXing, number>; scores: Record<WuXing, number> }) {
-  const max = Math.max(...WU_XING.map((k) => shares[k]), 0.4)
+  const max = Math.max(...WU_XING.map((k) => shares[k] || 0), 0.4)
   return (
-    <div className="space-y-2.5" role="list" aria-label="五行分布">
-      {WU_XING.map((el) => {
-        const s = shares[el]
-        const tag = s < WEAK_SHARE ? '偏弱' : s > STRONG_SHARE ? '偏旺' : ''
-        return (
-          <div key={el} role="listitem" className="grid grid-cols-[1.5rem_1fr_5.5rem] items-center gap-3" title={`${el}：${scores[el].toFixed(1)} 分（${pct(s)}）`}>
-            <span className="text-sm font-semibold" style={{ color: WX_COLOR[el] }}>{el}</span>
-            <div className="relative h-1.5 rounded-full bg-track">
-              <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(s / max) * 100}%`, background: WX_COLOR[el] }} />
-              <div className="absolute inset-y-[-3px] border-l border-dashed border-foreground/25" style={{ left: `${(WEAK_SHARE / max) * 100}%` }} />
-            </div>
-            <span className="tabular text-sm font-semibold text-foreground">
-              {pct(s)} <span className={cn('ml-1 text-xs', tag === '偏弱' && 'text-foreground', tag === '偏旺' && 'text-foreground')}>{tag}</span>
-            </span>
-          </div>
-        )
-      })}
-      <p className="pt-1 text-xs text-muted-foreground">虛線為偏弱門檻 {pct(WEAK_SHARE)}；超過 {pct(STRONG_SHARE)} 視為偏旺。</p>
+    <div className="space-y-1" role="list" aria-label="五行分布">
+      {WU_XING.map((el) => (
+        <ElementBarRow key={el} el={el} share={shares[el]} score={scores[el]} max={max} />
+      ))}
+      <p className="pt-1 text-xs text-muted-foreground">虛線為偏弱門檻 {pct(WEAK_SHARE)}；超過 {pct(STRONG_SHARE)} 視為偏旺。點任一列可看白話性格說明。</p>
+    </div>
+  )
+}
+
+function ElementBarRow({ el, share, score, max }: { el: WuXing; share: number; score: number; max: number }) {
+  const [open, setOpen] = useState(false)
+  const s = Number.isFinite(share) ? share : 0
+  const t = elementTrait(el, share)
+  const panelId = `element-trait-${el}`
+  return (
+    <div role="listitem" data-testid={`element-row-${el}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+        title={`${el}：${(score ?? 0).toFixed(1)} 分（${pct(s)}）`}
+        className="grid min-h-11 w-full cursor-pointer grid-cols-[1.5rem_1fr_6.5rem] items-center gap-3 rounded-sm px-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span className="text-sm font-semibold" style={{ color: WX_COLOR[el] }}>{el}</span>
+        <div className="relative h-1.5 rounded-full bg-track">
+          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(s / max) * 100}%`, background: WX_COLOR[el] }} />
+          <div className="absolute inset-y-[-3px] border-l border-dashed border-foreground/25" style={{ left: `${(WEAK_SHARE / max) * 100}%` }} />
+        </div>
+        <span className="flex items-center justify-end gap-1.5 tabular text-sm font-semibold text-foreground">
+          {pct(s)}
+          <span data-testid="element-level" data-level={t.level} className="text-xs font-medium" style={{ color: WX_COLOR[el] }}>{t.label}</span>
+          <ChevronDown aria-hidden className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+        </span>
+      </button>
+      {open && (
+        <p id={panelId} data-testid="element-trait" className="mt-1 mb-2 ml-[2.25rem] border-l-2 pl-3 text-sm leading-relaxed text-foreground" style={{ borderColor: WX_COLOR[el] }}>
+          {t.text}
+          {t.note && <span className="block text-xs text-muted-foreground">{t.note}</span>}
+        </p>
+      )}
     </div>
   )
 }

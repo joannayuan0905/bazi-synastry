@@ -10,6 +10,9 @@ import { describe, expect, it } from 'vitest'
 import { computeChart, type Chart } from '../src/lib/bazi'
 import * as explanations from '../src/lib/explanations'
 import * as favorGuide from '../src/lib/favorGuide'
+import * as elementTraitCopy from '../src/lib/elementTraitCopy'
+import { DOMAIN_KEYS, explainFortune } from '../src/lib/fortune'
+import { analyzeStrength } from '../src/lib/strength'
 import * as lensCopy from '../src/lib/lensCopy'
 import * as personalityCopy from '../src/lib/personalityCopy'
 import { personalityProfile } from '../src/lib/personalityProfile'
@@ -130,5 +133,75 @@ describe('AC-08：不退步的靜態檢查', () => {
   it('ENGINE_VERSION 維持 2', async () => {
     const { ENGINE_VERSION } = await import('../src/lib/bazi')
     expect(ENGINE_VERSION).toBe(2)
+  })
+})
+
+describe('v1.2 五條文案規則（AC-03～AC-05）', () => {
+  const ABSOLUTE = /一定|必然|註定|絕對會|肯定會|必有/
+  const JARGON = /分論|旺衰|沖剋|喜忌參半|合化/
+  const HEALING = /傾聽內心|擁抱變化|善待自己|活在當下|宇宙安排/
+  const RAW = /日主|用神|忌神|仇神|閒神|比肩|劫財|食神|傷官|偏財|正財|七殺|正官|偏印|正印|夫妻宮|刑|沖|天干|地支/
+  const WHO = /同事|主管|家人|伴侶|另一半|朋友|長輩/
+  const WHAT = /吃飯|早午餐|散步|走走|打電話|喝杯咖啡|傳訊息|傳文字|一對一|聚餐|講好|聊/
+  const HONEST = /看不出特定對象/
+  const GAN = '甲乙丙丁戊己庚辛壬癸'
+  const ZHI = '子丑寅卯辰巳午未申酉戌亥'
+  const JIAZI = Array.from({ length: 60 }, (_, i) => GAN[i % 10] + ZHI[i % 12])
+  let seed = 7
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const charts: Chart[] = Array.from({ length: 12 }, (_, i) => {
+    const y = 1960 + Math.floor(rnd() * 50)
+    const m = 1 + Math.floor(rnd() * 12)
+    const d = 1 + Math.floor(rnd() * 28)
+    return computeChart(
+      { date: y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'), time: i % 4 === 0 ? '' : '09:00', timeUnknown: i % 4 === 0, gender: i % 2 ? 'male' : 'female', longitude: 121.5, tzOffset: 8, useTrueSolar: false, ziMode: 'late23', taiwan: true },
+      new Date('2026-06-01'),
+    )
+  })
+
+  it('大運／流年開頭與四面向：零絕對斷言、零未解釋術語、零空泛療癒句、零命理原詞；流年不寫「今年」', () => {
+    for (const c of charts)
+      for (const gz of JIAZI)
+        for (const kind of ['大運', '流年'] as const) {
+          const f = explainFortune(c, gz, kind)
+          for (const t of [f.headline, ...DOMAIN_KEYS.map((k) => f.domains[k])]) {
+            expect(t, t).not.toMatch(ABSOLUTE)
+            expect(t, t).not.toMatch(JARGON)
+            expect(t, t).not.toMatch(HEALING)
+            expect(t, t).not.toMatch(RAW)
+            if (kind === '流年') expect(t, t).not.toMatch(/今年|明年/)
+          }
+        }
+  })
+
+  it('流年：人際與感情面向都寫出具體對象＋具體做法，或誠實寫明看不出特定對象', () => {
+    for (const c of charts)
+      for (const gz of JIAZI) {
+        const f = explainFortune(c, gz, '流年')
+        for (const t of [f.domains.people, f.domains.love]) {
+          if (HONEST.test(t)) continue
+          expect(t, t).toMatch(WHO)
+          expect(t, t).toMatch(WHAT)
+        }
+      }
+  })
+
+  it('五行性格說明與喜用神做法：零絕對斷言、零禁詞、≤ 45 字', () => {
+    const traits = Object.values(elementTraitCopy.ELEMENT_TRAIT_COPY).flatMap((r) => Object.values(r))
+    expect(traits).toHaveLength(15)
+    for (const t of traits) {
+      expect([...t].length, t).toBeLessThanOrEqual(45)
+      expect(t).not.toMatch(ABSOLUTE)
+      expect(t).not.toMatch(JARGON)
+      expect(t).not.toMatch(HEALING)
+    }
+    for (const c of charts) {
+      const g = favorGuide.favorSummary(analyzeStrength(c), c.hasTime)
+      for (const t of [favorGuide.summaryText(g.summary), ...g.actions.map((a) => a.text)]) {
+        expect(t).not.toMatch(ABSOLUTE)
+        expect(t).not.toMatch(JARGON)
+        expect(t).not.toMatch(HEALING)
+      }
+    }
   })
 })

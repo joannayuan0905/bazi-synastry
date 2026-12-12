@@ -9,7 +9,8 @@ import { PersonalityCard } from '../src/components/PersonalityCard'
 import { SingleView } from '../src/components/SingleView'
 import { YunPanel } from '../src/components/YunPanel'
 import { LiuNianPanel } from '../src/components/LiuNianPanel'
-import { ResonanceChart } from '../src/components/charts'
+import { ElementBars, ResonanceChart } from '../src/components/charts'
+import { StrengthCard } from '../src/components/StrengthCard'
 import { GanZhi, PillarTable, TenGodTag } from '../src/components/shared'
 import { GAN_WUXING, ZHI_WUXING, computeChart } from '../src/lib/bazi'
 import { blindResult } from '../src/lib/blind'
@@ -280,5 +281,64 @@ describe('AC-10：大運／流年／流月干支五行配色', () => {
       ['子', '水'],
     ])
     expect(h).toContain('<span>年</span>')
+  })
+})
+
+describe('v1.2 微調：五行說明、喜用神單一摘要、大運流年四面向', () => {
+  const chart = refs[0].chart
+  it('AC-01 五行分布：每列是 button、預設收合、標籤為偏旺／偏弱／均衡並套五行色；0% 不崩潰', () => {
+    const h = renderToStaticMarkup(<ElementBars shares={chart.shares} scores={chart.elements} />)
+    expect(h.match(/aria-expanded="false"/g)).toHaveLength(5)
+    expect(h).not.toContain('data-testid="element-trait"')
+    const levels = [...h.matchAll(/data-testid="element-level" data-level="(\w+)" class="[^"]*" style="color:([^"]+)">([^<]+)</g)]
+    expect(levels).toHaveLength(5)
+    for (const m of levels) {
+      expect(['偏旺', '偏弱', '均衡']).toContain(m[3])
+      expect(m[2]).toMatch(/^var\(--wx-/)
+    }
+    const zero = renderToStaticMarkup(
+      <ElementBars shares={{ 木: 0, 火: 1, 土: 0, 金: 0, 水: 0 }} scores={{ 木: 0, 火: 10, 土: 0, 金: 0, 水: 0 }} />,
+    )
+    expect(zero).toContain('data-level="low"')
+    expect(zero).toContain('data-level="high"')
+  })
+
+  it('AC-02 喜用神：不出現抽象分類，呈現白話總結＋唯一一組 3–5 條清單，保留 strength-roles', () => {
+    for (const ref of refs) {
+      const h = renderToStaticMarkup(<StrengthCard chart={ref.chart} />)
+      expect(h).not.toMatch(/工作節奏|人際能量|生活節律|生活習慣/)
+      expect(h).toContain('data-testid="strength-roles"')
+      expect(h).toContain('data-testid="favor-summary"')
+      expect(h).toMatch(/data-testid="favor-heading"[^>]*>(身弱的人可以這麼做：|身強的人可以這麼做：|能量中和的人可以這麼做：)</)
+      const list = h.slice(h.indexOf('data-testid="favor-actions"'))
+      const n = (list.slice(0, list.indexOf('</ul>')).match(/<li/g) ?? []).length
+      expect(n).toBeGreaterThanOrEqual(3)
+      expect(n).toBeLessThanOrEqual(5)
+    }
+  })
+
+  it('AC-06 時辰不明：喜用神與流年卡都顯示提示', () => {
+    const unknown = computeChart({ ...toBirthInput(SAMPLE_PEOPLE[0]), time: '', timeUnknown: true }, now)
+    expect(renderToStaticMarkup(<StrengthCard chart={unknown} />)).toContain('出生時辰不明，僅供參考')
+    expect(renderToStaticMarkup(<YunPanel chart={unknown} />)).toContain('出生時辰不明，僅供參考')
+  })
+
+  it('AC-03 大運與流年卡：開頭總結＋固定四面向，原始十神與互動收進「命理依據」', () => {
+    const y = renderToStaticMarkup(<YunPanel chart={chart} />)
+    for (const id of ['dayun-detail', 'liunian-detail']) {
+      const seg = y.split('data-testid="' + id + '"')[1].split('</article>')[0]
+      expect(seg).toContain('data-testid="fortune-headline"')
+      const labels = [...seg.matchAll(/<dt class="font-semibold">([^<]+)<\/dt>/g)].map((m) => m[1])
+      expect(labels).toEqual(['工作方面要注意什麼', '人際關係方面要注意什麼', '感情運方面要注意什麼', '健康方面要注意什麼'])
+      expect(seg).toMatch(/<details data-testid="fortune-basis"/)
+      expect(seg.slice(0, seg.indexOf('<details'))).not.toContain('與原局的互動')
+    }
+  })
+
+  it('D-2 未起運新生兒：大運與流年都正常渲染並提示尚未進入第一步大運', () => {
+    const baby = computeChart({ ...toBirthInput(SAMPLE_PEOPLE[0]), date: '2026-05-01' }, now)
+    const y = renderToStaticMarkup(<YunPanel chart={baby} />)
+    expect(y).toContain('data-testid="liunian-detail"')
+    expect(y).toContain('目前尚未進入第一步大運')
   })
 })

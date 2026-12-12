@@ -1,9 +1,9 @@
 import type { Chart } from '@/lib/bazi'
 import { STRENGTH_DISCLAIMER, STRENGTH_THRESHOLDS as T } from '@/lib/rules'
-import { favorGuide } from '@/lib/favorGuide'
+import { favorSummary } from '@/lib/favorGuide'
 import { analyzeStrength, type StrengthResult } from '@/lib/strength'
 import type { FavorMatch, PersonRef } from '@/lib/synastry'
-import { WxChip } from './charts'
+import { WX_COLOR, WxChip } from './charts'
 import { Fold, Panel, SectionTitle } from './shared'
 
 const MINOR_HINT: Record<string, string> = {
@@ -42,7 +42,7 @@ function ScoreScale({ score }: { score: number }) {
 
 export function StrengthCard({ chart }: { chart: Chart }) {
   const s = analyzeStrength(chart)
-  const guide = favorGuide(s, chart.hasTime)
+  const guide = favorSummary(s, chart.hasTime)
   return (
     <Panel>
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
@@ -75,16 +75,28 @@ export function StrengthCard({ chart }: { chart: Chart }) {
           </dl>
         </div>
         <div data-testid="favor-guide" className="min-w-0">
-          <h4 className="mb-2 text-sm text-muted-foreground">日常可以這樣用</h4>
-          <ol className="divide-y divide-divider text-sm leading-relaxed">
-            {guide.tips.map((t) => (
-              <li key={t.facet} className="grid grid-cols-[4.5rem_1fr] gap-x-2 py-2">
-                <span className="text-muted-foreground">{t.facet}</span>
+          {guide.note && <p className="mb-2 text-xs text-muted-foreground">※ {guide.note}</p>}
+          <p data-testid="favor-summary" className="text-sm leading-relaxed">
+            {guide.summary.map((p, i) =>
+              typeof p === 'string' ? (
+                <span key={i}>{p}</span>
+              ) : (
+                <span key={i} className="mx-0.5 whitespace-nowrap font-semibold" style={{ color: WX_COLOR[p.element] }}>
+                  {p.element}
+                  <span className="text-xs font-normal text-muted-foreground">（{p.role}）</span>
+                </span>
+              ),
+            )}
+          </p>
+          <h4 data-testid="favor-heading" className="mt-4 mb-1.5 text-sm font-semibold">{guide.heading}</h4>
+          <ul data-testid="favor-actions" className="space-y-1.5 text-sm leading-relaxed">
+            {guide.actions.map((t) => (
+              <li key={t.text} className="flex gap-2">
+                <span aria-hidden className="mt-[0.55em] inline-block size-1.5 shrink-0 rounded-full" style={{ background: t.element ? WX_COLOR[t.element] : 'var(--muted-foreground)' }} />
                 <span className="min-w-0">{t.text}</span>
               </li>
             ))}
-          </ol>
-          {guide.note && <p className="mt-2 text-xs text-foreground">※ {guide.note}</p>}
+          </ul>
         </div>
       </div>
       <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>

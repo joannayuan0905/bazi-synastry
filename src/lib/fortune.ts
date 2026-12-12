@@ -43,8 +43,21 @@ export interface FortuneReading {
   /** 喜忌判斷：順勢／平穩／警戒 */
   outlook: string
   relations: FortuneRelation[]
-  tips: { work: string; relation: string; rhythm: string }
+  /** 開頭兩秒讀懂的白話總結（≤ 24 字，無術語） */
+  headline: string
+  /** 四個固定生活面向，每個 1–2 句，無術語 */
+  domains: FortuneDomains
   disclaimer: string
+}
+
+export const DOMAIN_KEYS = ['work', 'people', 'love', 'health'] as const
+export type DomainKey = (typeof DOMAIN_KEYS)[number]
+export type FortuneDomains = Record<DomainKey, string>
+export const DOMAIN_LABEL: Record<DomainKey, string> = {
+  work: '工作方面要注意什麼',
+  people: '人際關係方面要注意什麼',
+  love: '感情運方面要注意什麼',
+  health: '健康方面要注意什麼',
 }
 
 const DAY_MASTER_PERSONA: Record<string, string> = {
@@ -81,39 +94,109 @@ const ZHI_FEEL: Record<GodGroup, string> = {
   官殺: '被要求、被管理的感覺比較多',
 }
 
+const HEAD: Record<TenGodName, string> = {
+  比肩: '自己作主的念頭變強',
+  劫財: '合作與競爭同時變多',
+  食神: '比較想放鬆、做喜歡的事',
+  傷官: '點子多，也容易想打破規矩',
+  偏財: '機會和邀約變多',
+  正財: '重心放在收入和生活安排',
+  七殺: '外在要求變多、壓力偏大',
+  正官: '容易被交付角色和責任',
+  偏印: '想法變多，也比較想獨處',
+  正印: '容易得到照顧和學習機會',
+}
+
+const HEAD_TONE: Record<FortuneTone, string> = {
+  favorable: '，可以主動一點',
+  neutral: '，穩穩安排就好',
+  pressure: '，記得留喘氣空間',
+}
+
+/** 工作：上班族日常情境（大運、流年共用主句，另接不同尺度的語氣句） */
 const WORK: Record<TenGodName, string> = {
-  比肩: '適合獨立負責一塊、建立自己的做法；跟同事的分工先講清楚。',
-  劫財: '合作案先談好分潤和權責，不要只靠口頭；錢的往來留紀錄。',
-  食神: '把專長做成作品或服務，品質比速度重要。',
-  傷官: '提案和創新有表現空間，但對上溝通先給台階，別在公開場合硬槓。',
-  偏財: '可以拓展客源、試新業務，但同時開太多線容易收不回來。',
-  正財: '把收入結構和預算整理好，穩穩累積比衝刺划算。',
-  七殺: '高標準的任務先排優先順序；能推掉的就推掉，留體力打重要的仗。',
-  正官: '適合爭取職位、考核或升遷，照流程走最省事。',
-  偏印: '適合進修、研究或換個角度解題；做決定前找人對焦，免得鑽牛角尖。',
-  正印: '適合學習、考證照、找導師；有人願意幫忙時，大方接受。',
+  比肩: '傾向想自己負責一整塊，開會時先把分工講清楚，比較不會撞到同事的範圍。',
+  劫財: '容易遇到跟同事搶資源或功勞的情況，合作案先用文字講好誰負責什麼。',
+  食神: '比較有機會把專長做成看得到的成果，與其趕進度，可以先把品質顧好。',
+  傷官: '點子多、容易想改流程，提案前先跟主管私下對焦，別在會議上當場硬槓。',
+  偏財: '新案子和外部邀約容易變多，同時接太多線容易收不回來，先排優先順序。',
+  正財: '重心容易放在薪水和預算上，把手上的例行工作做穩，比一直衝刺划算。',
+  七殺: '容易接到高標準或臨時交辦的任務，先排優先順序，做不完的及早跟主管講。',
+  正官: '比較有機會被交付新角色或參與考核，照流程把文件備齊，會比較省事。',
+  偏印: '想法變多，適合進修或換個角度解題，做決定前找同事聊一下，免得鑽牛角尖。',
+  正印: '比較容易遇到願意帶你的主管或前輩，有人願意教時可以大方問、大方接受。',
 }
 
-const WORK_TONE: Record<FortuneTone, string> = {
-  favorable: '時機站在你這邊，可以主動一點。',
-  neutral: '',
-  pressure: '這段時間守成優先，大轉換多評估一下。',
+const WORK_TONE: Record<FortuneKind, Record<FortuneTone, string>> = {
+  大運: {
+    favorable: '這幾年整體助力偏多，想換跑道或爭取升遷可以早點準備。',
+    neutral: '這幾年助力和阻力差不多，穩定累積比大轉換划算。',
+    pressure: '這幾年壓力容易偏多，換工作這類大決定可以多評估一段時間。',
+  },
+  流年: {
+    favorable: '這一年做事傾向比較順手，想爭取的機會可以主動開口。',
+    neutral: '這一年節奏偏平穩，把手上的事穩穩做完就很不錯。',
+    pressure: '這一年工作量容易偏重，可以留意別一口氣答應太多事。',
+  },
 }
 
-const RELATION: Record<TenGodName, string> = {
-  比肩: '朋友圈活躍，但兩個人都想作主時容易僵住，記得給對方空間。',
-  劫財: '人情和金錢容易混在一起，借錢、合資要謹慎。',
-  食神: '相處放鬆有生活感，適合多安排一起吃飯、出遊。',
-  傷官: '說話容易太直，提醒自己先聽完再回。',
-  偏財: '社交邀約變多，新認識的人不少；有伴的話，記得留時間給對方。',
-  正財: '重視承諾和生活安排，關心的時候別變成管東管西。',
-  七殺: '壓力大時容易把情緒帶回家，累了就直說，不要用冷戰代替溝通。',
-  正官: '關係容易往穩定、承諾的方向走，但別太在意別人的眼光。',
-  偏印: '會比較想一個人靜一靜，跟親近的人說一聲，免得被誤會是疏遠。',
-  正印: '長輩、家人的照顧變多，也適合修補以前卡住的關係。',
+/** 人際：大運講十年的長期傾向 */
+const PEOPLE_DY: Record<TenGodName, string> = {
+  比肩: '朋友和同儕圈容易變活躍，但兩邊都想作主時容易僵住，記得給彼此空間。',
+  劫財: '人情跟金錢容易混在一起，借錢給朋友或一起出資前可以多想一下。',
+  食神: '跟人相處傾向比較放鬆，容易因為興趣或吃飯聚會認識新朋友。',
+  傷官: '說話容易比較直，在團體裡發表意見前先聽完別人講，比較不傷感情。',
+  偏財: '社交圈容易變大，新認識的人不少，老朋友也可以記得定期聯絡。',
+  正財: '比較重視承諾和責任，關心家人的時候，可以留意別變成管東管西。',
+  七殺: '壓力大時容易把情緒帶回家，累了可以直接跟家人說，不要用冷戰代替溝通。',
+  正官: '在團體裡容易被當成可靠的人，但也容易太在意別人怎麼看你。',
+  偏印: '比較想一個人靜一靜，跟親近的人說一聲，免得被誤會是疏遠。',
+  正印: '長輩和家人的照顧容易變多，也適合慢慢修補以前卡住的關係。',
 }
 
-/** 日支（夫妻宮）被引動時，伴侶互動的感受 */
+/** 人際：流年一定寫出「對象＋做法」 */
+const PEOPLE_LN: Record<TenGodName, string> = {
+  比肩: '跟同事容易各有主張，可以先約對方喝杯咖啡把分工聊開，再進會議。',
+  劫財: '朋友找你借錢或合資的機會偏多，可以先講好金額和期限，再決定要不要。',
+  食神: '這一年適合約朋友週末吃早午餐或一起出門走走，聊天比悶在家更能放鬆。',
+  傷官: '跟主管溝通容易講太直，重要的事可以會前先傳文字重點，再當面談。',
+  偏財: '新的邀約容易變多，可以每月留一個晚上約老朋友吃飯，別只顧著認識新人。',
+  正財: '跟家人的生活安排容易變成話題，可以每週打一通電話回家，聊聊近況。',
+  七殺: '壓力大時容易對家人口氣差，下班回家前可以先散步十分鐘，再進門聊天。',
+  正官: '主管或長輩的期待容易變多，可以約主管做一次一對一，把目標講清楚。',
+  偏印: '這一年比較想獨處，可以傳訊息跟好朋友說一聲，固定每月約一次吃飯。',
+  正印: '家裡長輩的照顧變多，可以週末回家吃頓飯，順便聊聊以前卡住的事。',
+}
+
+const LOVE_STAR: Record<FortuneKind, string> = {
+  大運: '這幾年感情話題比較容易浮上檯面，有伴的話容易開始談比較長遠的安排。',
+  流年: '這一年感情話題比較容易浮上來；有伴侶可以找個週末一起吃飯聊接下來的安排，單身的話朋友聚餐比較有機會認識新的人。',
+}
+
+const LOVE_NONE: Record<FortuneKind, string> = {
+  大運: '這步大運本身看不出明顯的感情變化，維持平常的相處節奏，有事多講清楚就好。',
+  流年: '流年本身看不出特定對象；有伴侶的話可以提前講好加班和週末休息時間，單身的話可以多參加朋友約的聚餐。',
+}
+
+const HEALTH: Record<FortuneKind, Record<FortuneTone, string>> = {
+  大運: {
+    favorable: '這幾年精神傾向比較好，可以趁這段時間養成固定運動的習慣。',
+    neutral: '這幾年體力傾向平穩，維持規律作息和三餐定時就好。',
+    pressure: '這幾年容易累積疲勞，可以留意睡眠和肩頸緊繃，每週至少排一天真正休息。',
+  },
+  流年: {
+    favorable: '這一年體力傾向不錯，忙的時候也記得睡滿，通勤時少滑手機讓眼睛休息。',
+    neutral: '這一年可以留意作息別亂掉，午休閉眼 15 分鐘，週末找一天早點睡。',
+    pressure: '這一年容易加班或晚睡，可以留意眼睛疲勞和肩頸，通勤或午休時閉眼放空一下。',
+  },
+}
+
+const HEALTH_EXTRA = {
+  change: '作息和行程容易被臨時打亂，出門和排會議都多留一點緩衝。',
+  friction: '小摩擦容易讓人心累，覺得煩的時候先離開座位走一走。',
+}
+
+/** 日支被引動時，伴侶互動的白話感受 */
 const SPOUSE_FEEL: Record<RelationType, string> = {
   stemCombo: '想法容易靠攏',
   stemClash: '想法容易各執一詞',
@@ -123,12 +206,6 @@ const SPOUSE_FEEL: Record<RelationType, string> = {
   clash: '生活步調容易被打亂，需要重新磨合',
   harm: '容易有小誤會，話多說清楚一點',
   punish: '說話容易比較衝、互相要求',
-}
-
-const RHYTHM: Record<FortuneTone, string> = {
-  favorable: '節奏可以往前推，重要的事排前面做；順的時候也記得存點體力和存款。',
-  neutral: '維持穩定的作息和小目標，一步一步來，比一次大改更有效。',
-  pressure: '刻意留白：行程不要排滿，睡眠和運動放第一位，重大決定多睡一晚再說。',
 }
 
 /** 單人版的關係白話（流年合盤的文案是寫給兩個人的，這裡另寫） */
@@ -247,18 +324,25 @@ export function explainFortune(chart: Chart, ganZhi: string, kind: FortuneKind):
 
   const loveStar = chart.input.gender === 'male' ? ['正財', '偏財'] : ['正官', '七殺']
   const spouse = relations.find((r) => r.where.split('、').includes('日支'))
-  const relationTip = [
-    RELATION[ganTenGod],
-    loveStar.includes(ganTenGod) ? '對你來說這也是感情星透出，感情議題比較容易浮上檯面。' : '',
-    spouse ? `日支（夫妻宮）逢${spouse.label}，伴侶之間${SPOUSE_FEEL[spouse.type]}。` : '',
-  ].join('')
+  const hasLoveStar = loveStar.includes(ganTenGod)
+  const spouseLine = spouse
+    ? kind === '流年'
+      ? `跟伴侶之間${SPOUSE_FEEL[spouse.type]}，可以每週固定留一個晚上一起吃飯或散步，把話說開。`
+      : `這幾年跟伴侶之間${SPOUSE_FEEL[spouse.type]}，生活安排可以多商量。`
+    : ''
+  const love = hasLoveStar || spouse ? [hasLoveStar ? LOVE_STAR[kind] : '', spouseLine].join('') : LOVE_NONE[kind]
 
   const types = new Set(relations.map((r) => r.type))
-  const rhythmTip = [
-    RHYTHM[tone],
-    types.has('clash') || types.has('stemClash') ? '有沖代表變動，搬家、換工作這類計畫可以提早準備，給自己緩衝。' : '',
-    types.has('punish') || types.has('harm') ? '有刑害時小事容易卡住，文件、合約和約定多看一次。' : '',
-  ].join('')
+  const healthExtra =
+    types.has('clash') || types.has('stemClash') ? HEALTH_EXTRA.change : types.has('punish') || types.has('harm') ? HEALTH_EXTRA.friction : ''
+
+  const headline = `${period}${HEAD[ganTenGod]}${HEAD_TONE[tone]}。`
+  const domains: FortuneDomains = {
+    work: WORK[ganTenGod] + WORK_TONE[kind][tone],
+    people: kind === '流年' ? PEOPLE_LN[ganTenGod] : PEOPLE_DY[ganTenGod],
+    love,
+    health: HEALTH[kind][tone] + healthExtra,
+  }
 
   return {
     kind,
@@ -272,7 +356,8 @@ export function explainFortune(chart: Chart, ganZhi: string, kind: FortuneKind):
     scene,
     outlook,
     relations,
-    tips: { work: WORK[ganTenGod] + WORK_TONE[tone], relation: relationTip, rhythm: rhythmTip },
+    headline,
+    domains,
     disclaimer: FORTUNE_DISCLAIMER,
   }
 }

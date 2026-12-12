@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pairTakeaways } from '../src/lib/explanations'
-import { FACETS, FAVOR_GUIDE, UNKNOWN_TIME_NOTE, favorGuide } from '../src/lib/favorGuide'
+import { ACTION_HEADING, FACETS, FAVOR_GUIDE, UNKNOWN_TIME_NOTE, favorSummary, summaryText } from '../src/lib/favorGuide'
 import { WU_XING } from '../src/lib/rules'
 import { analyzeStrength } from '../src/lib/strength'
 import { analyzePair } from '../src/lib/synastry'
@@ -19,29 +19,37 @@ describe('favorGuide 規則庫', () => {
     expect(new Set(all).size).toBe(30)
   })
 
-  it('每種用神／喜神／忌神組合都輸出 3 則：工作節奏補用神、人際能量補喜神、生活習慣收忌神', () => {
-    for (const yong of WU_XING)
-      for (const ji of WU_XING) {
-        const xi = WU_XING[(WU_XING.indexOf(yong) + 1) % 5]
-        const { tips, note } = favorGuide({ yong, xi, ji }, true)
-        expect(tips.map((t) => t.facet)).toEqual([...FACETS])
-        expect(tips[0]).toMatchObject({ element: yong, polarity: 'favorable', text: FAVOR_GUIDE[yong].工作節奏.favorable })
-        expect(tips[1]).toMatchObject({ element: xi, polarity: 'favorable', text: FAVOR_GUIDE[xi].人際能量.favorable })
-        expect(tips[2]).toMatchObject({ element: ji, polarity: 'unfavorable', text: FAVOR_GUIDE[ji].生活習慣.unfavorable })
-        expect(note).toBeNull()
-      }
+  it('v1.2：每種身強弱 × 用神／喜神／忌神組合都輸出唯一一組 3–5 條、不重複、標題對應類型', () => {
+    for (const verdict of ['身弱', '身強', '中和'] as const)
+      for (const yong of WU_XING)
+        for (const xi of WU_XING)
+          for (const ji of WU_XING) {
+            const g = favorSummary({ yong, xi, ji, verdict }, true)
+            expect(g.heading).toBe(ACTION_HEADING[verdict])
+            expect(g.actions.length).toBeGreaterThanOrEqual(3)
+            expect(g.actions.length).toBeLessThanOrEqual(5)
+            expect(new Set(g.actions.map((a) => a.text)).size).toBe(g.actions.length)
+            for (const a of g.actions) expect([...a.text].length, a.text).toBeLessThanOrEqual(32)
+            expect(g.note).toBeNull()
+            const text = summaryText(g.summary)
+            expect(text).toContain(verdict === '中和' ? '平衡' : verdict)
+            expect(text).not.toMatch(/工作節奏|人際能量|生活習慣|生活節律/)
+          }
+    expect(ACTION_HEADING).toEqual({ 身弱: '身弱的人可以這麼做：', 身強: '身強的人可以這麼做：', 中和: '能量中和的人可以這麼做：' })
   })
 
   it('出生時辰不明時附註「出生時辰不明，僅供參考」', () => {
     expect(UNKNOWN_TIME_NOTE).toBe('出生時辰不明，僅供參考')
-    expect(favorGuide({ yong: '木', xi: '水', ji: '金' }, false).note).toBe(UNKNOWN_TIME_NOTE)
+    expect(favorSummary({ yong: '木', xi: '水', ji: '金', verdict: '身弱' }, false).note).toBe(UNKNOWN_TIME_NOTE)
   })
 
-  it('隨機命盤：一律 3 則、零「合化」', () => {
+  it('隨機命盤：一律 3–5 條、零「合化」', () => {
     for (const c of randomCharts(80, 7)) {
-      const { tips } = favorGuide(analyzeStrength(c), c.hasTime)
-      expect(tips).toHaveLength(3)
-      for (const t of tips) expect(t.text).not.toMatch(BANNED)
+      const g = favorSummary(analyzeStrength(c), c.hasTime)
+      expect(g.actions.length).toBeGreaterThanOrEqual(3)
+      expect(g.actions.length).toBeLessThanOrEqual(5)
+      for (const t of g.actions) expect(t.text).not.toMatch(BANNED)
+      expect(summaryText(g.summary)).not.toMatch(BANNED)
     }
   })
 })
