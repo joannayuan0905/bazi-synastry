@@ -87,9 +87,9 @@ export const FAVOR_GUIDE: Record<WuXing, Record<Facet, Record<Polarity, string>>
 export const UNKNOWN_TIME_NOTE = '出生時辰不明，喜用神與做法僅供參考'
 
 export type StrengthType = '身弱' | '身強' | '中和'
-export type FavorRole = '用神' | '喜神' | '忌神'
+export type FavorRole = '用神' | '喜神' | '忌神' | '仇神'
 
-/** 一句總結用：忌神五行在日常裡的樣子（接在「少碰…的」之間） */
+/** 一句總結用：忌神／仇神五行在日常裡的樣子（接在「少碰…的」之間） */
 export const ELEMENT_DRAIN: Record<WuXing, string> = {
   木: '一直開新計畫',
   火: '熬夜和衝動',
@@ -204,8 +204,10 @@ export interface SceneGuide {
   label: string
   /** 用神（與不同五行的喜神）：多靠近・補能量 */
   boost: SceneItem[]
-  /** 忌神：少碰・減消耗 */
+  /** 忌神：少碰・減消耗（主避） */
   avoid: SceneItem
+  /** 仇神（生忌神者）：次避；與忌神同五行時為 null */
+  avoidMinor: SceneItem | null
   /** 其他場景底部的一句預覽 */
   preview: string
 }
@@ -220,13 +222,14 @@ export interface YongshenGuide {
 const toType = (v: string): StrengthType => (v === '身強' || v === '身弱' ? v : '中和')
 
 /** 喜用神卡片：一句白話總結＋4 個生活場景（純規則；時辰不明加註僅供參考） */
-export function yongshenGuide(s: Pick<StrengthResult, 'yong' | 'xi' | 'ji' | 'verdict'>, hasTime: boolean): YongshenGuide {
+export function yongshenGuide(s: Pick<StrengthResult, 'yong' | 'xi' | 'ji' | 'verdict'> & Partial<Pick<StrengthResult, 'chou'>>, hasTime: boolean): YongshenGuide {
   const type = toType(s.verdict)
   const favor: { element: WuXing; role: '用神' | '喜神' }[] = [{ element: s.yong, role: '用神' }]
   if (s.xi !== s.yong && s.xi !== s.ji) favor.push({ element: s.xi, role: '喜神' })
   const both: SummaryPart[] = favor.flatMap((f, i) => (i ? ['與', f] : [f]))
   const j = { element: s.ji, role: '忌神' } as const
-  const avoid: SummaryPart[] = [`，少碰${ELEMENT_DRAIN[s.ji]}的`, j, '。']
+  const c = s.chou && s.chou !== s.ji ? ({ element: s.chou, role: '仇神' } as const) : null
+  const avoid: SummaryPart[] = [`，少碰${ELEMENT_DRAIN[s.ji]}的`, j, ...(c ? [`與${ELEMENT_DRAIN[c.element]}的`, c] : []), '。']
   const summary: SummaryPart[] =
     type === '身弱'
       ? ['底子偏薄、衝刺容易後勁不足，靠', ...both, '充電', ...avoid]
@@ -238,6 +241,7 @@ export function yongshenGuide(s: Pick<StrengthResult, 'yong' | 'xi' | 'ji' | 've
     label: SCENE_LABEL[key],
     boost: favor.map((f) => ({ ...f, ...SCENE_GUIDE[f.element].boost[key] })),
     avoid: { ...j, ...SCENE_GUIDE[s.ji].avoid[key] },
+    avoidMinor: c && { ...c, ...SCENE_GUIDE[c.element].avoid[key] },
     preview: SCENE_GUIDE[s.yong].boost[key].title,
   }))
   return { type, summary, scenes, note: hasTime ? null : UNKNOWN_TIME_NOTE }

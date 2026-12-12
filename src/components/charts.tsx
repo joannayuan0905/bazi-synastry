@@ -36,6 +36,16 @@ export function WxChip({ el, className }: { el: WuXing; className?: string }) {
   )
 }
 
+/** 五行圓點＋五行字（唯一彩色），喜用神速查與合盤速查共用 */
+export function WxMark({ el, className }: { el: WuXing; className?: string }) {
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 font-semibold', className)}>
+      <span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full" style={{ background: WX_FILL[el] }} />
+      <span style={{ color: WX_COLOR[el] }}>{el}</span>
+    </span>
+  )
+}
+
 /** 單人五行長條：每條標字、百分比與偏旺／偏弱／均衡，整列可點開白話性格說明（預設收合） */
 export function ElementBars({ shares, scores }: { shares: Record<WuXing, number>; scores: Record<WuXing, number> }) {
   const max = Math.max(...WU_XING.map((k) => shares[k] || 0), 0.4)

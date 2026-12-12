@@ -2,9 +2,9 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { RULE_EXPLANATIONS, explainItem, pairTakeaways } from '@/lib/explanations'
 import { SCORE_DISCLAIMER } from '@/lib/rules'
 import type { PairResult, RelationKind, ScoreItem } from '@/lib/synastry'
-import { cn } from '@/lib/utils'
+import { cn, proseName } from '@/lib/utils'
 import { useMemo } from 'react'
-import { elementRows, resonanceConclusion, toResonanceRows } from '@/lib/relationshipLens'
+import { elementRows, proseNames, resonanceConclusion, toResonanceRows } from '@/lib/relationshipLens'
 import { RESONANCE_TEXT } from '@/lib/lensCopy'
 import { pairSeries, resonanceAriaLabel } from '@/lib/resonance'
 import { ResonanceChart, ResonanceLegend } from './charts'
@@ -47,7 +47,7 @@ function ExplainBody({ it }: { it: ScoreItem }) {
       {e.extra.map((x) => (
         <p key={x} className="text-muted-foreground">{x}</p>
       ))}
-      {it.where && <p className="text-xs text-muted-foreground">位置：{it.where}</p>}
+      {it.where && <p className="text-xs text-muted-foreground">位置：{proseName(it.where)}</p>}
     </div>
   )
 }
@@ -60,9 +60,9 @@ function RuleRow({ it, value, title }: { it: ScoreItem; value: string; title?: R
         <span className="flex min-w-0 flex-1 gap-2">
           <Pts n={it.points} />
           <span className="min-w-0">
-            {title ?? it.label}
+            {title ?? proseName(it.label)}
             {it.spouse && <span className="ml-2 text-xs text-foreground">夫妻宮</span>}
-            {it.where && <span className="block text-xs text-muted-foreground">{it.where}</span>}
+            {it.where && <span className="block text-xs text-muted-foreground">{proseName(it.where)}</span>}
           </span>
         </span>
       </AccordionTrigger>
@@ -100,7 +100,7 @@ export function ScoreHero({ r, compact }: { r: PairResult; compact?: boolean }) 
 export function PairResonance({ r }: { r: PairResult }) {
   const { series, rows, conclusion } = useMemo(() => {
     const er = elementRows(r)
-    const [nameA, nameB] = r.a.name === r.b.name ? [`${r.a.name}（A）`, `${r.b.name}（B）`] : [r.a.name, r.b.name]
+    const { a: nameA, b: nameB } = proseNames(r)
     return {
       series: pairSeries(nameA, r.a.chart.shares, nameB, r.b.chart.shares),
       rows: toResonanceRows(er, nameA, nameB),
@@ -168,7 +168,7 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
                   it={it}
                   title={
                     <>
-                      <span className="font-medium">{v.from}</span> 看 <span className="font-medium">{v.to}</span> 為「{v.tenGod}」
+                      <span className="font-medium">{proseName(v.from)}</span> 看 <span className="font-medium">{proseName(v.to)}</span> 為「{v.tenGod}」
                       <span className="block text-xs text-muted-foreground">{v.meaning}</span>
                     </>
                   }
@@ -179,7 +179,7 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
           <div className="mt-5 border-l-2 border-faint pl-3 text-sm">
             <h4 className="mb-1 text-xs text-foreground">日支・夫妻宮</h4>
             {r.spouseNotes.map((n) => (
-              <p key={n}>{n}</p>
+              <p key={n}>{proseName(n)}</p>
             ))}
           </div>
         </Panel>
@@ -195,7 +195,7 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
                     <Pts n={m.points} />
                     <div className="min-w-0 space-y-1 leading-relaxed">
                       <p className="font-medium">
-                        {m.role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${m.role}：${m.element}`}
+                        {proseName(m.role === '忌神' ? `${m.giver}命局旺${m.element}，是${m.receiver}的忌神` : `${m.giver}補${m.receiver}的${m.role}：${m.element}`)}
                       </p>
                       <p>{e.meaning}</p>
                       <p className="text-muted-foreground">建議：{e.advice}</p>
@@ -251,7 +251,7 @@ export function PairDetail({ r, showMini = true }: { r: PairResult; showMini?: b
                 <Pts n={it.points} />
                 <span className="min-w-0">
                   {it.kind === 'cap' ? '封頂調整' : it.category}
-                  <span className="text-muted-foreground">（{it.label}{it.where ? `・${it.where}` : ''}）</span>
+                  <span className="text-muted-foreground">（{proseName(`${it.label}${it.where ? `・${it.where}` : ''}`)}）</span>
                 </span>
               </li>
             ))}

@@ -133,7 +133,7 @@ describe('relationshipLens（AC-02）：4 視角 × 8 組命盤', () => {
 
   it('時辰不明：notes 提醒精度較低', () => {
     const r = analyzePair(sample(0), sample(2))
-    expect(relationshipLens(r, 'partner').notes.some((n) => n.startsWith(`${SAMPLE_PEOPLE[2].name}時辰不明`))).toBe(true)
+    expect(relationshipLens(r, 'partner').notes.some((n) => n.startsWith(`${SAMPLE_PEOPLE[2].name.replace('範例・', '')}時辰不明`))).toBe(true)
   })
 
   it('同一組人同一視角：結果完全相同（快取且決定性）', () => {

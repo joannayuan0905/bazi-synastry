@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { PairView } from '../src/components/PairView'
+import { LensSections, PairView } from '../src/components/PairView'
 import { PersonalityCard } from '../src/components/PersonalityCard'
 import { SingleView } from '../src/components/SingleView'
 import { YunPanel } from '../src/components/YunPanel'
@@ -16,10 +16,12 @@ import { GAN_WUXING, ZHI_WUXING, computeChart } from '../src/lib/bazi'
 import { blindResult } from '../src/lib/blind'
 import { liuNianGanZhi } from '../src/lib/liunian'
 import { SAMPLE_PEOPLE, toBirthInput } from '../src/lib/people'
-import { LENS_IDS, LENS_LABEL, relationshipLens } from '../src/lib/relationshipLens'
+import { lensView } from '../src/lib/lensView'
+import { LENS_IDS, LENS_LABEL } from '../src/lib/relationshipLens'
 import { blindResonance, resonanceAriaLabel } from '../src/lib/resonance'
 import { LIUNIAN_QUICK_YEARS } from '../src/lib/rules'
 import { analyzePair } from '../src/lib/synastry'
+import { proseName } from '../src/lib/utils'
 
 const now = new Date('2026-06-01')
 const refs = SAMPLE_PEOPLE.map((p) => ({ id: p.id, name: p.name, chart: computeChart(toBirthInput(p), now) }))
@@ -96,13 +98,13 @@ describe('AC-01：合盤頁 4 個視角頁籤', () => {
     expect(h).toMatch(/data-testid="lens-tabs"[^>]*grid[^>]*grid-cols-4|grid-cols-4[^>]*data-testid="lens-tabs"/)
     expect(h).toMatch(/text-\[13px\]/)
   })
-  it('4 個答案緊接分數一行字；換視角答案跟著換、分數不變', () => {
+  it('相處重點：左欄 3 段合拍、右欄 1 段最容易踩到的點；換視角內容跟著換、干支綜合分不變', () => {
     for (const lens of LENS_IDS) {
       const h = view(lens)
-      const answers = h.slice(h.indexOf('data-testid="lens-answers"'))
-      expect(answers.match(/data-testid="lens-answer"/g)).toHaveLength(4)
-      for (const b of relationshipLens(r, lens).blocks) expect(answers).toContain(b.question.replace('&', '&amp;'))
-      expect(h).toContain(`干支綜合分 <span class="font-semibold text-foreground">${r.score}</span>／100（不分關係）`)
+      const good = h.slice(h.indexOf('data-testid="lens-good"'), h.indexOf('data-testid="lens-focus"'))
+      expect(good.match(/data-testid="lens-answer"/g)).toHaveLength(3)
+      for (const b of lensView(r, lens).highlights) expect(good).toContain(b.question.replace('&', '&amp;'))
+      expect(h).toContain(`干支綜合分 <span class="font-semibold text-foreground">${r.score}</span>／100`)
       expect(h).not.toContain('data-testid="pair-summary"')
     }
   })
@@ -110,9 +112,9 @@ describe('AC-01：合盤頁 4 個視角頁籤', () => {
 
 describe('AC-04：主畫面雙人合盤的五行共鳴分佈圖', () => {
   const r = analyzePair(refs[0], refs[1])
-  const h = renderToStaticMarkup(<PairView r={r} lens="partner" onLensChange={noop} tab="natal" onTabChange={noop} year={2026} onYearChange={noop} onSaveReport={noop} />)
-  const natal = h.slice(h.indexOf('role="tabpanel"'))
-  it('「命盤合盤」頁籤第一個區塊，標題「五行共鳴：你們補在哪」', () => {
+  const h = renderToStaticMarkup(<LensSections r={r} lens="partner" initial="detail" />)
+  const natal = h.slice(h.indexOf('data-section="detail"'))
+  it('「五行與十神對照」頁籤第一個圖表區塊，標題「五行共鳴：你們補在哪」', () => {
     expect(natal.indexOf('五行共鳴：你們補在哪')).toBeGreaterThan(0)
     expect(natal.indexOf('五行共鳴：你們補在哪')).toBeLessThan(natal.indexOf('日主雙向互看'))
     expect(natal.indexOf('data-testid="resonance-chart"')).toBeLessThan(natal.indexOf(r.a.name + '</span><span class="text-xs text-muted-foreground">日主'))
@@ -122,12 +124,12 @@ describe('AC-04：主畫面雙人合盤的五行共鳴分佈圖', () => {
     expect(natal).toMatch(/data-series="a"[^>]*stroke="var\(--foreground\)"/)
     expect(natal).toMatch(/data-series="b"[^>]*stroke-dasharray="3 2"/)
     const legend = natal.slice(natal.indexOf('data-testid="resonance-legend"'), natal.indexOf('data-testid="resonance-chart"'))
-    expect(legend).toContain(r.a.name)
-    expect(legend).toContain(r.b.name)
+    expect(legend).toContain(proseName(r.a.name))
+    expect(legend).toContain(proseName(r.b.name))
     const rows = segments(natal, 'resonance-row"', '</li>')
     expect(rows).toHaveLength(5)
     for (const row of rows) {
-      expect(row).toMatch(new RegExp(`${r.a.name} \\d+%・${r.b.name} \\d+%`))
+      expect(row).toMatch(new RegExp(`${proseName(r.a.name)} \\d+%・${proseName(r.b.name)} \\d+%`))
       expect(row).toMatch(/data-bar="a"/)
       expect(row).toMatch(/data-bar="b"[^>]*dashed/)
     }
@@ -143,9 +145,7 @@ describe('AC-04：主畫面雙人合盤的五行共鳴分佈圖', () => {
   it('黃金互補段寫出「誰的哪個五行補誰的短板、用神或喜神」', () => {
     const base = computeChart({ date: '1950-12-09', time: '05:30', timeUnknown: false, gender: 'female', longitude: 121.56, tzOffset: 8, useTrueSolar: false, ziMode: 'late23', taiwan: true }, now)
     const other = computeChart({ date: '1991-01-20', time: '11:30', timeUnknown: false, gender: 'female', longitude: 121.56, tzOffset: 8, useTrueSolar: false, ziMode: 'late23', taiwan: true }, now)
-    const g = renderToStaticMarkup(
-      <PairView r={analyzePair({ id: 'a', name: '小安', chart: base }, { id: 'b', name: '阿哲', chart: other })} lens="partner" onLensChange={noop} tab="natal" onTabChange={noop} year={2026} onYearChange={noop} onSaveReport={noop} />,
-    )
+    const g = renderToStaticMarkup(<LensSections r={analyzePair({ id: 'a', name: '小安', chart: base }, { id: 'b', name: '阿哲', chart: other })} lens="partner" initial="detail" />)
     const c = g.slice(g.indexOf('data-testid="resonance-conclusion"'))
     expect(c).toMatch(/data-kind="golden"/)
     expect(c).toMatch(/(小安|阿哲)的[木火土金水]剛好是(小安|阿哲)最缺、也最需要的（(用神|喜神)）/)

@@ -27,15 +27,15 @@ const tags = (h: string, id: string) => [...h.matchAll(new RegExp(`<[a-z0-9]+ [^
 const activePanel = (h: string) => h.slice(h.indexOf('data-state="active" data-orientation="horizontal" role="tabpanel"'), h.indexOf('data-testid="scene-previews"'))
 
 describe('喜用神上半：一句總結＋五行速查，砍掉 5 條微行動', () => {
-  it('沒有舊的做法清單；速查列出用神／喜神／忌神，各帶五行圓點與五行字', () => {
+  it('沒有舊的做法清單；速查分補能量（用神／喜神）與少碰（忌神／仇神），各帶五行圓點與五行字', () => {
     for (const c of charts) {
       const h = card(c)
       expect(h).not.toContain('favor-actions')
       expect(h).not.toContain('favor-heading')
-      const roles = h.slice(h.indexOf('data-testid="strength-roles"'), h.indexOf('</dl>'))
-      for (const r of ['用神', '喜神', '忌神']) expect(roles).toContain(`>${r}<`)
-      expect(count(roles, /style="background:var\(--wx-/g)).toBe(3)
-      expect(count(roles, /style="color:var\(--wx-/g)).toBe(3)
+      const roles = h.slice(h.indexOf('data-testid="strength-roles"'), h.indexOf('data-testid="favor-scenes"'))
+      for (const r of ['用神', '喜神', '忌神', '仇神']) expect(roles).toContain(`>${r}<`)
+      expect(count(roles, /style="background:var\(--wx-/g)).toBe(4)
+      expect(count(roles, /style="color:var\(--wx-/g)).toBe(4)
     }
   })
 })

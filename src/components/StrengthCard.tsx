@@ -7,7 +7,7 @@ import { strengthHeadline, yongshenGuide, type FavorRole, type SceneGuide, type 
 import { analyzeStrength, type StrengthResult } from '@/lib/strength'
 import type { FavorMatch, PersonRef } from '@/lib/synastry'
 import { cn } from '@/lib/utils'
-import { STATUS_TAG_CLASS, WX_COLOR, WX_FILL, WxChip } from './charts'
+import { STATUS_TAG_CLASS, WX_COLOR, WxChip, WxMark } from './charts'
 import { Fold, Panel, SectionTitle } from './shared'
 
 const MINOR_HINT: Record<string, string> = {
@@ -44,21 +44,19 @@ function ScoreScale({ score }: { score: number }) {
   )
 }
 
-const ROLE_HINT: Record<FavorRole, string> = { 用神: '最需要補', 喜神: '加分項', 忌神: '已經偏多' }
+const ROLE_HINT: Record<FavorRole, string> = { 用神: '最需要補', 喜神: '加分項', 忌神: '已經偏多', 仇神: '容易耗氣' }
 
 /** 中性灰關鍵詞膠囊：不帶五行色 */
+const ROLE_GROUPS = [
+  { id: 'boost', title: '補能量', hint: '多靠近', roles: ['用神', '喜神'] },
+  { id: 'avoid', title: '少碰', hint: '減消耗', roles: ['忌神', '仇神'] },
+] as const satisfies readonly { id: string; title: string; hint: string; roles: readonly FavorRole[] }[]
+
+const roleEl = (s: StrengthResult, role: FavorRole): WuXing => ({ 用神: s.yong, 喜神: s.xi, 忌神: s.ji, 仇神: s.chou })[role]
+
 const CHIP_CLASS = 'inline-block rounded-sm border border-border bg-card px-2 text-xs leading-5 text-foreground'
 
 const SCENE_ICON: Record<SceneKey, LucideIcon> = { work: Briefcase, team: Users, relation: Heart, daily: House }
-
-function WxMark({ el, className }: { el: WuXing; className?: string }) {
-  return (
-    <span className={cn('inline-flex items-center gap-1.5 font-semibold', className)}>
-      <span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full" style={{ background: WX_FILL[el] }} />
-      <span style={{ color: WX_COLOR[el] }}>{el}</span>
-    </span>
-  )
-}
 
 export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; initialScene?: SceneKey }) {
   const s = analyzeStrength(chart)
@@ -99,15 +97,23 @@ export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; i
             )}
           </p>
         </div>
-        <dl data-testid="strength-roles" className="grid content-center gap-1.5 border-t border-divider pt-3 text-sm md:border-t-0 md:border-l md:pt-0 md:pl-7">
-          {([['用神', s.yong], ['喜神', s.xi], ['忌神', s.ji]] as const).map(([role, el]) => (
-            <div key={role} className="grid grid-cols-[2.75rem_auto_1fr] items-center gap-x-2">
-              <dt className="text-xs text-muted-foreground">{role}</dt>
-              <dd><WxMark el={el} className="text-base" /></dd>
-              <dd className="text-xs text-muted-foreground">{ROLE_HINT[role]}</dd>
-            </div>
+        <div data-testid="strength-roles" className="grid content-center gap-4 border-t border-divider pt-3 sm:grid-cols-2 sm:gap-0 md:border-t-0 md:border-l md:pt-0 md:pl-7">
+          {ROLE_GROUPS.map((g, i) => (
+            <dl key={g.id} data-testid={`roles-${g.id}`} className={cn('grid content-start gap-1.5 text-sm', i > 0 && 'sm:border-l sm:border-divider sm:pl-6', i === 0 && 'sm:pr-6')}>
+              <div className="mb-0.5 flex items-baseline gap-2 border-b border-divider pb-1.5">
+                <span className="text-sm font-semibold">{g.title}</span>
+                <span className="text-xs text-muted-foreground">{g.hint}</span>
+              </div>
+              {g.roles.map((role) => (
+                <div key={role} className="grid grid-cols-[2.75rem_auto_1fr] items-center gap-x-2">
+                  <dt className="text-xs text-muted-foreground">{role}</dt>
+                  <dd><WxMark el={roleEl(s, role)} className="text-base" /></dd>
+                  <dd className="text-xs text-muted-foreground">{ROLE_HINT[role]}</dd>
+                </div>
+              ))}
+            </dl>
           ))}
-        </dl>
+        </div>
       </div>
       <SceneTabs scenes={guide.scenes} initial={initialScene} />
       <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
@@ -177,7 +183,17 @@ function SceneTabs({ scenes, initial }: { scenes: SceneGuide[]; initial: SceneKe
           <section data-testid="scene-avoid" className="min-w-0 rounded-md bg-aside px-4 py-3 md:col-span-1">
             <h4 className="text-xs text-muted-foreground">少碰・減消耗</h4>
             <ul>
-              <SceneRow item={sc.avoid} stacked />
+              <SceneRow item={sc.avoid} stacked label="忌神・主避" />
+              {sc.avoidMinor && (
+                <li data-testid="scene-item-minor" data-role="仇神" className="border-t border-divider pt-3 pb-1">
+                  <p className="flex items-baseline gap-2">
+                    <WxMark el={sc.avoidMinor.element} className="text-base leading-none" />
+                    <span className="text-xs text-muted-foreground">仇神・次避</span>
+                  </p>
+                  <h5 className="mt-1.5 text-sm leading-snug font-semibold">{sc.avoidMinor.title}</h5>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{sc.avoidMinor.tip}</p>
+                </li>
+              )}
             </ul>
           </section>
         </TabsContent>
@@ -205,12 +221,12 @@ function SceneTabs({ scenes, initial }: { scenes: SceneGuide[]; initial: SceneKe
 }
 
 /** 一條建議：五行圓點＋五行字（唯一彩色）→ 粗體行動標題 → 中性灰膠囊 → 一句具體實作 */
-function SceneRow({ item, stacked }: { item: SceneItem; stacked?: boolean }) {
+function SceneRow({ item, stacked, label }: { item: SceneItem; stacked?: boolean; label?: string }) {
   return (
     <li data-testid="scene-item" data-role={item.role} className={cn('grid gap-x-4 gap-y-2 border-t border-divider py-3.5 first:border-t-0', !stacked && 'sm:grid-cols-[3.5rem_minmax(0,1fr)]')}>
       <div className={cn('flex items-baseline gap-2', !stacked && 'sm:flex-col sm:gap-0.5')}>
         <WxMark el={item.element} className="text-lg leading-none" />
-        <span className={cn('text-xs text-muted-foreground', !stacked && 'sm:pl-3')}>{item.role}</span>
+        <span className={cn('text-xs text-muted-foreground', !stacked && 'sm:pl-3')}>{label ?? item.role}</span>
       </div>
       <div className="min-w-0">
         <h5 data-testid="scene-title" className="text-[15px] leading-snug font-semibold">{item.title}</h5>

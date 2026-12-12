@@ -9,6 +9,7 @@ import { branchRelations, mergeRelations, stemRelations, type Relation } from '.
 import { TRANSIT_TONE, TRANSIT_WEIGHTS as TW, YEAR_RANGE, type WuXing } from './rules'
 import { HIDDEN, analyzeStrength, type FavorRole } from './strength'
 import type { PersonRef } from './synastry'
+import { proseName } from './utils'
 
 export interface GanZhi {
   gan: string
@@ -120,7 +121,7 @@ export function personTransit(p: PersonRef, gz: GanZhi, kind: '流年' | '流月
     { part: '支', element: ZHI_WUXING[gz.zhi] },
   ].map((f) => ({ ...(f as { part: '干' | '支'; element: WuXing }), role: st.roles[f.element], points: TW.favor[st.roles[f.element]] }))
   return {
-    name: p.name,
+    name: proseName(p.name),
     ganTenGod: tenGod(c.dayMaster, gz.gan),
     zhiTenGod: tenGod(c.dayMaster, HIDDEN[gz.zhi][0]),
     hits,

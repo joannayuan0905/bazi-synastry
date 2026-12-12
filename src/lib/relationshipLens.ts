@@ -26,6 +26,7 @@ import type { ResonanceBarRow } from './resonance'
 import { LENS_RULES, STRONG_SHARE, TEN_GOD_GROUP, TEN_GOD_MEANING, WEAK_SHARE, WU_XING, type WuXing } from './rules'
 import { analyzeStrength, type StrengthVerdict } from './strength'
 import type { PairResult, ScoreItem } from './synastry'
+import { proseName } from './utils'
 
 export type LensId = 'partner' | 'coworker' | 'business' | 'kin'
 export const LENS_IDS: LensId[] = ['partner', 'coworker', 'business', 'kin']
@@ -122,6 +123,12 @@ export interface LensResult {
 
 /* ───────────── 訊號 ───────────── */
 
+/** 合盤 prose 用的兩人名字；去前綴後同名時加（A）／（B） */
+export function proseNames(r: Pick<PairResult, 'a' | 'b'>): Record<Side, string> {
+  const [a, b] = [proseName(r.a.name), proseName(r.b.name)]
+  return a === b ? { a: `${a}（A）`, b: `${b}（B）` } : { a, b }
+}
+
 const other = (s: Side): Side => (s === 'a' ? 'b' : 'a')
 const elIdx = (el: WuXing) => WU_XING.indexOf(el)
 const sideIdx = (s: Side) => (s === 'a' ? 0 : 1)
@@ -161,8 +168,7 @@ export function pairSignals(r: PairResult): PairSignals {
   const hit = sigCache.get(r)
   if (hit) return hit
   const charts = { a: r.a.chart, b: r.b.chart }
-  const same = r.a.name === r.b.name
-  const names = { a: same ? `${r.a.name}（A）` : r.a.name, b: same ? `${r.b.name}（B）` : r.b.name }
+  const names = proseNames(r)
   const ab = r.dayMaster.ab.tenGod
   const ba = r.dayMaster.ba.tenGod
 
@@ -267,10 +273,10 @@ class Ctx {
   }
   n = (side: Side) => this.s.names[side]
   /** 剋結構：主導方（看對方為財）與受規範方 */
-  get control(): { ctrl: Side; ruled: Side; ctrlTg: string; ruledTg: string } | null {
+  get control(): { ctrl: Side; ruled: Side; ctrlTg: string } | null {
     const { structure, ab, ba } = this.s.dm
-    if (structure === 'aControlsB') return { ctrl: 'a', ruled: 'b', ctrlTg: ab, ruledTg: ba }
-    if (structure === 'bControlsA') return { ctrl: 'b', ruled: 'a', ctrlTg: ba, ruledTg: ab }
+    if (structure === 'aControlsB') return { ctrl: 'a', ruled: 'b', ctrlTg: ab }
+    if (structure === 'bControlsA') return { ctrl: 'b', ruled: 'a', ctrlTg: ba }
     return null
   }
   /** 生結構：付出方（看對方為食傷）與被照顧方 */
@@ -329,7 +335,7 @@ class Ctx {
     }
   }
   relBasis(x: LensRelation): LensBasis {
-    const where = x.palace === 'other' ? x.item.where : PALACE_TEXT[x.palace]
+    const where = x.palace === 'other' ? proseName(x.item.where) : PALACE_TEXT[x.palace]
     const isStem = x.rule === 'stemCombo' || x.rule === 'stemClash'
     const prefix = (isStem ? STEM_PREFIX : BRANCH_PREFIX)[x.palace]
     return {
@@ -379,7 +385,7 @@ function partnerBlocks(x: Ctx): LensBlock[] {
   const { s, n } = x
   const q = LENS_QUESTIONS.partner
   const warmth = resolve('partner.warmth', q[0], [
-    () => { const r = x.palaceRel('spouse', ['sixCombo', 'halfTrine']); return r && hit(PARTNER.warmth.spouseCombo(r.label), 'good', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('spouse', ['sixCombo', 'halfTrine']); return r && hit(PARTNER.warmth.spouseCombo(), 'good', [x.relBasis(r)]) },
     () => { const g = x.generate; return g && hit(PARTNER.warmth.generate(n(g.giver), n(g.receiver)), 'good', [x.dmBasis()]) },
     () => { const c = x.control; return c && c.ctrlTg === '正財' ? hit(PARTNER.warmth.zhengCai(n(c.ctrl), n(c.ruled)), 'good', [x.dmBasis()]) : null },
     () => { const c = x.control; return c && c.ctrlTg === '偏財' ? hit(PARTNER.warmth.pianCai(n(c.ctrl), n(c.ruled)), 'watch', [x.dmBasis()]) : null },
@@ -389,10 +395,10 @@ function partnerBlocks(x: Ctx): LensBlock[] {
   ], () => hit(PARTNER.warmth.biJian(), 'neutral', [x.dmBasis()]))
 
   const conflict = resolve('partner.conflict', q[1], [
-    () => { const r = x.palaceRel('spouse', ['clash']); return r && hit(PARTNER.conflict.spouseClash(r.label), 'watch', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('spouse', ['punish']); return r && hit(PARTNER.conflict.spousePunish(r.label, r.punish ?? '自刑'), 'watch', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('spouse', ['harm']); return r && hit(PARTNER.conflict.spouseHarm(r.label), 'watch', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('spouse', ['stemClash']); return r && hit(PARTNER.conflict.stemClash(r.label), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('spouse', ['clash']); return r && hit(PARTNER.conflict.spouseClash(), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('spouse', ['punish']); return r && hit(PARTNER.conflict.spousePunish(r.punish ?? '自刑'), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('spouse', ['harm']); return r && hit(PARTNER.conflict.spouseHarm(), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('spouse', ['stemClash']); return r && hit(PARTNER.conflict.stemClash(), 'watch', [x.relBasis(r)]) },
     () => { const f = s.favor.ji[0]; return f ? hit(PARTNER.conflict.ji(n(f.giver), n(f.receiver), f.element, ELEMENT_HABIT[f.element]), 'watch', [x.favorBasis(f)]) : null },
     () => {
       const sg = x.sideSeeing('傷官')
@@ -408,9 +414,9 @@ function partnerBlocks(x: Ctx): LensBlock[] {
       const st = x.strong
       if (!st) return null
       const [A, B] = [s.strength[st.strong], s.strength[st.weak]]
-      return hit(PARTNER.yield.gap(n(st.strong), A.verdict, A.score, n(st.weak), B.verdict, B.score, A.lowPrecision || B.lowPrecision), 'neutral', [x.strengthBasis()])
+      return hit(PARTNER.yield.gap(n(st.strong), n(st.weak), A.lowPrecision || B.lowPrecision), 'neutral', [x.strengthBasis()])
     },
-    () => { const c = x.control; return c && hit(PARTNER.yield.control(n(c.ctrl), n(c.ruled), c.ctrlTg), 'neutral', [x.dmBasis()]) },
+    () => { const c = x.control; return c && hit(PARTNER.yield.control(n(c.ctrl), n(c.ruled)), 'neutral', [x.dmBasis()]) },
     () => { const g = x.generate; return g && hit(PARTNER.yield.generate(n(g.giver), n(g.receiver)), 'neutral', [x.dmBasis()]) },
   ], () => hit(PARTNER.yield.even(), 'neutral', [x.strengthBasis(), x.dmBasis()]))
 
@@ -432,25 +438,25 @@ function coworkerBlocks(x: Ctx): LensBlock[] {
   const { s, n } = x
   const q = LENS_QUESTIONS.coworker
   const roles = resolve('coworker.roles', q[0], [
-    () => { const c = x.control; return c && hit(COWORKER.roles.control(n(c.ctrl), n(c.ruled), c.ctrlTg, c.ruledTg), 'neutral', [x.dmBasis()]) },
+    () => { const c = x.control; return c && hit(COWORKER.roles.control(n(c.ctrl), n(c.ruled)), 'neutral', [x.dmBasis()]) },
     () => { const g = x.generate; return g && hit(COWORKER.roles.generate(n(g.giver), n(g.receiver)), 'good', [x.dmBasis()]) },
     () => { const st = x.strong; return x.peerTg && st ? hit(COWORKER.roles.peerGap(n(st.strong), n(st.weak)), 'neutral', [x.dmBasis(), x.strengthBasis()]) : null },
   ], () => hit(COWORKER.roles.peer(), 'neutral', [x.dmBasis()]))
 
   const talk = resolve('coworker.talk', q[1], [
-    () => { const r = s.stemTalk.combo[0]; return r && hit(COWORKER.talk.stemCombo(r.label), 'good', [x.relBasis(r)]) },
-    () => { const r = s.stemTalk.clash[0]; return r && hit(COWORKER.talk.stemClash(r.label), 'watch', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('career', ['sixCombo', 'halfTrine']); return r && hit(COWORKER.talk.monthCombo(r.label), 'good', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('career', ['clash']); return r && hit(COWORKER.talk.monthClash(r.label), 'watch', [x.relBasis(r)]) },
+    () => { const r = s.stemTalk.combo[0]; return r && hit(COWORKER.talk.stemCombo(), 'good', [x.relBasis(r)]) },
+    () => { const r = s.stemTalk.clash[0]; return r && hit(COWORKER.talk.stemClash(), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('career', ['sixCombo', 'halfTrine']); return r && hit(COWORKER.talk.monthCombo(), 'good', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('career', ['clash']); return r && hit(COWORKER.talk.monthClash(), 'watch', [x.relBasis(r)]) },
     () => { const st = x.strong; return st && hit(COWORKER.talk.gap(n(st.strong), n(st.weak)), 'neutral', [x.strengthBasis()]) },
   ], () => hit(COWORKER.talk.none(), 'neutral', []))
 
   const pitfall = resolve('coworker.pitfall', q[2], [
     () => {
       const p = x.palaceRel('career', ['punish'])
-      if (p) return hit(COWORKER.pitfall.monthPunish(p.label, p.punish ?? '自刑'), 'watch', [x.relBasis(p)])
+      if (p) return hit(COWORKER.pitfall.monthPunish(p.punish ?? '自刑'), 'watch', [x.relBasis(p)])
       const h = x.palaceRel('career', ['harm'])
-      return h && hit(COWORKER.pitfall.monthHarm(h.label), 'watch', [x.relBasis(h)])
+      return h && hit(COWORKER.pitfall.monthHarm(), 'watch', [x.relBasis(h)])
     },
     () => (x.peerTg === '劫財' ? hit(COWORKER.pitfall.jieCai(), 'watch', [x.dmBasis()]) : null),
     () => { const sg = x.sideSeeing('傷官'); return sg && hit(COWORKER.pitfall.shangGuan(n(sg), n(other(sg))), 'watch', [x.dmBasis()]) },
@@ -495,13 +501,13 @@ function businessBlocks(x: Ctx): LensBlock[] {
   const breakupCands: Cand[] = [
     () => {
       const m = x.palaceRel('career', ['clash'])
-      if (m) return hit(BUSINESS.breakup.monthClash(m.label), 'watch', [x.relBasis(m)])
+      if (m) return hit(BUSINESS.breakup.monthClash(), 'watch', [x.relBasis(m)])
       const y = x.palaceRel('family', ['clash'])
-      return y && hit(BUSINESS.breakup.yearClash(y.label), 'watch', [x.relBasis(y)])
+      return y && hit(BUSINESS.breakup.yearClash(), 'watch', [x.relBasis(y)])
     },
     () => { const r = x.punishAny('恃勢之刑'); return r && hit(BUSINESS.breakup.shiShi(), 'watch', [x.relBasis(r)]) },
     () => { const r = x.punishAny('無恩之刑'); return r && hit(BUSINESS.breakup.wuEn(), 'watch', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('spouse', ['stemClash']); return r && hit(BUSINESS.breakup.stemClash(r.label), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('spouse', ['stemClash']); return r && hit(BUSINESS.breakup.stemClash(), 'watch', [x.relBasis(r)]) },
   ]
   const breakup = resolve('business.breakup', q[2], breakupCands, () => hit(BUSINESS.breakup.none(), 'neutral', []))
   const breakupHit = breakupCands.some((c) => c())
@@ -546,7 +552,7 @@ function kinBlocks(x: Ctx): LensBlock[] {
     () => { const g = x.generate; return g && hit(KIN.boundary.shiShang(n(g.giver)), 'watch', [x.dmBasis()]) },
     () => (x.peerTg ? hit(KIN.boundary.peer(), 'neutral', [x.dmBasis()]) : null),
     () => { const r = x.punishAny('無禮之刑'); return r && hit(KIN.boundary.wuLi(), 'watch', [x.relBasis(r)]) },
-    () => { const r = x.palaceRel('family', ['clash', 'punish', 'harm']); return r && hit(KIN.boundary.family(r.label), 'watch', [x.relBasis(r)]) },
+    () => { const r = x.palaceRel('family', ['clash', 'punish', 'harm']); return r && hit(KIN.boundary.family(), 'watch', [x.relBasis(r)]) },
   ], () => hit(KIN.boundary.none(), 'neutral', [x.dmBasis()]))
 
   const frequency = resolve('kin.frequency', q[2], [
