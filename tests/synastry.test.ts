@@ -168,7 +168,7 @@ describe('群組', () => {
     expect(buildPairPrompt(r)).not.toContain('流年合盤')
     const withYear = buildPairPrompt(r, 2027)
     expect(withYear).toContain('2027 丁未年 流年合盤')
-    expect(withYear).toContain('今年相處節奏提醒')
+    expect(withYear).toContain('2027 年相處節奏提醒')
     expect(withYear).toContain('壬寅月')
   })
 })

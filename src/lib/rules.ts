@@ -218,6 +218,12 @@ export const LIUNIAN_DEFAULT_YEAR = 2026
 export const LIUNIAN_QUICK_YEARS = [2026, 2027, 2028]
 export const YEAR_RANGE = { min: 1901, max: 2099 } as const
 
+/** 出生年份支援範圍（新增表單、JSON 匯入、分享連結共用） */
+export const BIRTH_YEAR_RANGE = { min: 1900, max: 2100 } as const
+export const BIRTH_YEAR_ERROR = `僅支援 ${BIRTH_YEAR_RANGE.min}–${BIRTH_YEAR_RANGE.max} 年出生`
+/** 姓名（暱稱）上限：新增與匯入時 trim 後截斷 */
+export const NAME_MAX_LEN = 20
+
 /* ───────────── 本命性格（personalityProfile.ts） ───────────── */
 
 export const PERSONALITY_RULES = {

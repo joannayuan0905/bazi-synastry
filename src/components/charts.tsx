@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { elementTrait } from '@/lib/elementTraitCopy'
-import { radarPoint, radarPolygon, radarRing, type ResonanceBarRow, type ResonanceSeries } from '@/lib/resonance'
+import { radarAriaLabel, radarPoint, radarPolygon, radarRing, type ResonanceBarRow, type ResonanceSeries } from '@/lib/resonance'
 import { STRONG_SHARE, WEAK_SHARE, WU_XING, type WuXing } from '@/lib/rules'
 
 /** 五行墨色：唯一來源是 index.css 的 --wx-* 變數（淺色／深色各一組），這裡只引用變數 */
@@ -42,7 +42,7 @@ function ElementBarRow({ el, share, score, max }: { el: WuXing; share: number; s
   const [open, setOpen] = useState(false)
   const s = Number.isFinite(share) ? share : 0
   const t = elementTrait(el, share)
-  const panelId = `element-trait-${el}`
+  const panelId = `element-trait-${el}-${useId()}`
   return (
     <div role="listitem" data-testid={`element-row-${el}`}>
       <button
@@ -51,7 +51,7 @@ function ElementBarRow({ el, share, score, max }: { el: WuXing; share: number; s
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
         title={`${el}：${(score ?? 0).toFixed(1)} 分（${pct(s)}）`}
-        className="grid min-h-11 w-full cursor-pointer grid-cols-[1.5rem_1fr_6.5rem] items-center gap-3 rounded-sm px-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="grid min-h-11 w-full cursor-pointer grid-cols-[1.5rem_minmax(0,1fr)_6.5rem] items-center gap-3 rounded-sm px-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <span className="text-sm font-semibold" style={{ color: WX_COLOR[el] }}>{el}</span>
         <div className="relative h-1.5 rounded-full bg-track">
@@ -94,7 +94,8 @@ function ResonanceRadar({ series, className, size }: { series: [ResonanceSeries,
     <svg
       viewBox="0 0 160 166"
       fill="none"
-      aria-hidden
+      role="img"
+      aria-label={radarAriaLabel(series)}
       data-testid="resonance-radar"
       className={className}
       {...(size ? { width: size, height: Math.round((size * 166) / 160) } : {})}
@@ -121,7 +122,7 @@ function ResonanceRadar({ series, className, size }: { series: [ResonanceSeries,
       ))}
       <g fill="var(--foreground)">
         {WU_XING.map((el, i) => {
-          const [x, y] = radarPoint(g, i, a.values[el])
+          const [x, y] = radarPoint(g, i, a.values[el] ?? 0)
           return <circle key={el} cx={x} cy={y} r="2" />
         })}
       </g>
@@ -145,7 +146,7 @@ export function ResonanceLegend({ series, className }: { series: [ResonanceSerie
           <svg width="16" height="6" aria-hidden className="shrink-0">
             <line x1="0" y1="3" x2="16" y2="3" stroke={s.dashed ? 'var(--muted-foreground)' : 'var(--foreground)'} strokeWidth="1.5" strokeDasharray={s.dashed ? '3 2' : undefined} />
           </svg>
-          <span className="truncate">{s.label}</span>
+          <span className="truncate" title={s.label}>{s.label}</span>
         </span>
       ))}
     </div>
@@ -187,7 +188,7 @@ function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'sid
               <span className="glyph mr-1.5 text-sm" style={{ color: WX_COLOR[x.element] }}>{x.element}</span>
               <span className={EMPHASIS_CLASS[x.emphasis]} data-emphasis={x.emphasis}>{x.status}</span>
             </span>
-            <span className="text-[11px] text-muted-foreground tabular max-sm:hidden">{x.valueText}</span>
+            <span className="text-[11px] text-muted-foreground tabular max-sm:hidden" title={x.valueText}>{x.valueText}</span>
           </div>
           <div className="mt-[5px] space-y-[3px]">
             {x.bars.map((v, i) => (
@@ -204,7 +205,7 @@ function ResonanceBars({ rows, layout }: { rows: ResonanceBarRow[]; layout: 'sid
               </div>
             ))}
           </div>
-          <div className="mt-1 text-[11px] text-muted-foreground tabular sm:hidden">{x.valueTextCompact ?? x.valueText}</div>
+          <div className="mt-1 text-[11px] text-muted-foreground tabular sm:hidden" title={x.valueText}>{x.valueTextCompact ?? x.valueText}</div>
         </li>
       ))}
     </ul>
@@ -322,7 +323,7 @@ export function scoreColor(score: number): { bg: string; fg: string } {
 export function ScoreLegend() {
   const stops = [40, 50, 60, 70, 80, 90]
   return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <span>低</span>
       <div className="flex overflow-hidden rounded-sm">
         {stops.map((s) => (

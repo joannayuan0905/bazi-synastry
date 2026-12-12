@@ -128,7 +128,7 @@ function BlindForm({ name, owner, draft, onDraft, onDone }: FormProps) {
 
   return (
     <form onSubmit={submit} noValidate className="pt-8 pb-10">
-      <h1 className="glyph truncate text-[24px] leading-tight tracking-[0.04em]">和 {name} 盲測合盤</h1>
+      <h1 className="glyph truncate text-[24px] leading-tight tracking-[0.04em]" title={`和 ${name} 盲測合盤`}>和 {name} 盲測合盤</h1>
       <p className="mt-2 text-[13px] text-muted-foreground">畫面上不會顯示你的生日和八字</p>
 
       <label htmlFor="blind-birth" className="mt-8 block text-sm font-semibold">你的生日</label>
@@ -217,7 +217,7 @@ function ResultView({ r, name, onRestart, onExit }: { r: BlindResult; name: stri
       <div data-testid="blind-result-card">
         <section className="mt-[22px] flex items-end justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[13px] text-muted-foreground">你 × {name}</div>
+            <div className="truncate text-[13px] text-muted-foreground" title={`你 × ${name}`}>你 × {name}</div>
             <h1 className="glyph mt-1 text-[24px] leading-[1.3] tracking-[0.04em] whitespace-nowrap">
               <span style={{ color: WX_COLOR[e0] }}>{e0}</span>
               <span style={{ color: WX_COLOR[e1] }}>{e1}</span>

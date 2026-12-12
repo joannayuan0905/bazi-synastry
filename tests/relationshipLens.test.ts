@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { computeChart, type Chart } from '../src/lib/bazi'
 import { RESONANCE_TEXT } from '../src/lib/lensCopy'
-import { SAMPLE_PEOPLE, toBirthInput } from '../src/lib/people'
+import { SAMPLE_PEOPLE, normalizePerson, toBirthInput } from '../src/lib/people'
 import {
   LENS_IDS,
   LENS_LABEL,
@@ -283,5 +283,29 @@ describe('五行共鳴分佈圖：純函式', () => {
     expect(text).not.toMatch(/[甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥]/)
     expect(text).not.toMatch(/1995|0315|%/)
     expect(text).not.toContain(owner.chart.input.date)
+  })
+})
+
+describe('HP-2：五行均衡命盤的空狀態（§7 HP-2 指定測試生日）', () => {
+  const pairOf = (date: string, time: string, gender: 'female' | 'male') => {
+    const p = normalizePerson({ id: 'x', name: 'x', date, time, gender })
+    const c = computeChart(toBirthInput(p), now)
+    return analyzePair(ref('a', '小安', c), ref('b', '阿哲', c))
+  }
+  it.each(['female', 'male'] as const)('1976-02-18 14:30（預設台北）兩筆合盤：5 列皆「差不多」、解讀區只剩一句空狀態（%s）', (gender) => {
+    const rows = elementRows(pairOf('1976-02-18', '14:30', gender))
+    expect(rows.map((x) => x.kind)).toEqual(['even', 'even', 'even', 'even', 'even'])
+    const c = resonanceConclusion(rows, '小安', '阿哲')
+    expect(c.paragraphs).toEqual([])
+    expect(c.empty).toBe(RESONANCE_TEXT.none)
+  })
+  it('同生日但五行偏缺：顯示「共同盲區」是預期行為，不走空狀態（範例・阿哲 1990-11-03 23:20 自己×自己）', () => {
+    const p = SAMPLE_PEOPLE[1]
+    const c = computeChart(toBirthInput(p), now)
+    const rows = elementRows(analyzePair(ref('a', '小安', c), ref('b', '阿哲', c)))
+    expect(rows.some((x) => x.kind === 'bothWeak')).toBe(true)
+    const con = resonanceConclusion(rows, '小安', '阿哲')
+    expect(con.paragraphs.map((x) => x.label)).toContain('共同盲區')
+    expect(con.empty).toBeNull()
   })
 })

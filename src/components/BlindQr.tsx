@@ -57,7 +57,7 @@ export function BlindQrFullscreen({
           <div>
             <h2 id="blind-qr-title" className="text-lg font-semibold">我的盲測 QR</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              以本人「<span data-testid="blind-qr-owner" className="font-medium text-foreground">{self.name}</span>」的命盤產生，朋友掃了直接進盲測頁
+              以本人「<span data-testid="blind-qr-owner" className="font-medium break-all text-foreground" title={self.name}>{self.name}</span>」的命盤產生，朋友掃了直接進盲測頁
             </p>
           </div>
           <QrSvg text={url} />

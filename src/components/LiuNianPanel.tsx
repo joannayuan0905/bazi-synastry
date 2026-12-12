@@ -5,9 +5,11 @@ import { Label } from '@/components/ui/label'
 import { FOCUS_TEXT, TRANSIT_RELATION_TEXT, monthAdvice, personYearText, yearRhythm } from '@/lib/explanations'
 import { TONE_LABEL, analyzePairYear, liuNianGanZhi, md, type PairMonth, type PersonTransit, type Tone } from '@/lib/liunian'
 import { LIUNIAN_QUICK_YEARS, YEAR_RANGE } from '@/lib/rules'
-import type { PairResult } from '@/lib/synastry'
+import type { PairResult, PersonRef } from '@/lib/synastry'
+import { GAN_WUXING, ZHI_WUXING } from '@/lib/bazi'
+import { DOMAIN_KEYS, DOMAIN_LABEL, explainFortune } from '@/lib/fortune'
 import { cn } from '@/lib/utils'
-import { GanZhi, Panel, SectionTitle } from './shared'
+import { Fold, GanZhi, Panel, SectionTitle, TenGodTag } from './shared'
 
 const TONE_TEXT: Record<Tone, string> = { harmony: 'text-foreground', steady: 'text-muted-foreground', tension: 'text-foreground font-medium' }
 
@@ -25,7 +27,7 @@ export function YearPicker({ year, onChange }: { year: number; onChange: (y: num
   }
   return (
     <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-      <div role="group" aria-label="快速切換流年" className="flex gap-1.5">
+      <div role="group" aria-label="快速切換流年" className="flex min-w-0 flex-wrap gap-1.5">
         {LIUNIAN_QUICK_YEARS.map((y) => (
           <Button
             key={y}
@@ -83,34 +85,49 @@ export function YearPicker({ year, onChange }: { year: number; onChange: (y: num
   )
 }
 
-function PersonYear({ p, gan }: { p: PersonTransit; gan: string }) {
-  const { theme, favor } = personYearText(p, gan)
+/** 單人在這一年的白話解讀：開頭總結＋四個生活面向（與個人頁大運流年同一套規則），命理依據收合 */
+function PersonYear({ p, person, gz }: { p: PersonTransit; person: PersonRef; gz: { gan: string; zhi: string; ganZhi: string } }) {
+  const { theme, favor } = personYearText(p, gz.gan)
+  const reading = explainFortune(person.chart, gz.ganZhi, '流年')
   const hits = [...p.hits].sort((x, y) => Number(!!y.focus) - Number(!!x.focus))
   return (
-    <section className="min-w-0">
-      <h4 className="text-base">{p.name}</h4>
-      <p className="mt-1 text-sm leading-relaxed">{theme}</p>
-      <p className="mt-1 text-sm text-muted-foreground">{favor}</p>
-      <h5 className="mt-3 text-xs text-muted-foreground">流年干支 × 命局</h5>
-      {hits.length ? (
-        <ul className="mt-1 space-y-1.5 text-sm">
-          {hits.map((h, i) => (
-            <li key={i} className={cn(h.focus && 'font-medium')}>
-              <span className={cn(h.relation.tone === 'harmony' ? 'text-foreground' : 'text-foreground')}>{h.relation.label}</span>
-              <span className="text-muted-foreground">・{h.where}</span>
-              {h.focus && <span className="ml-1 text-xs text-foreground">{h.focus}</span>}
-              {h.focus && (
+    <section data-testid="pair-liunian-person" className="min-w-0">
+      <h4 className="truncate text-base" title={p.name}>{p.name}</h4>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        天干 <TenGodTag label={p.ganTenGod} wx={GAN_WUXING[gz.gan]} className="font-medium" />・地支 <TenGodTag label={p.zhiTenGod} wx={ZHI_WUXING[gz.zhi]} className="font-medium" />
+      </p>
+      {!person.chart.hasTime && <p data-testid="liunian-time-notice" className="mt-2 text-xs text-muted-foreground">※ 出生時辰不明，僅供參考。</p>}
+      <p data-testid="fortune-headline" className="mt-3 text-base font-semibold leading-snug">{reading.headline}</p>
+      <dl data-testid="fortune-domains" className="mt-2 divide-y divide-divider text-sm leading-relaxed">
+        {DOMAIN_KEYS.map((k) => (
+          <div key={k} data-domain={k} className="py-2.5">
+            <dt className="font-semibold">{DOMAIN_LABEL[k]}</dt>
+            <dd className="mt-0.5">{reading.domains[k]}</dd>
+          </div>
+        ))}
+      </dl>
+      <Fold testId="pair-liunian-basis" summary="命理依據" className="mt-2">
+        <p className="text-sm leading-relaxed">{theme}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{favor}</p>
+        <h5 className="mt-3 text-xs text-muted-foreground">流年干支 × 命局</h5>
+        {hits.length ? (
+          <ul className="mt-1 space-y-1.5 text-sm">
+            {hits.map((h, i) => (
+              <li key={i} className={cn(h.focus && 'font-medium')}>
+                <span>{h.relation.label}</span>
+                <span className="text-muted-foreground">・{h.where}</span>
+                {h.focus && <span className="ml-1 text-xs text-foreground">{h.focus}</span>}
                 <span className="block text-xs font-normal text-muted-foreground">
                   {TRANSIT_RELATION_TEXT[h.relation.type]}
-                  {FOCUS_TEXT[h.focus]}
+                  {h.focus && FOCUS_TEXT[h.focus]}
                 </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-1 text-sm text-muted-foreground">流年干支與命局沒有明顯的合沖刑害。</p>
-      )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-sm text-muted-foreground">流年干支和命盤之間沒有明顯的合、沖、刑、害（互相牽動）。</p>
+        )}
+      </Fold>
     </section>
   )
 }
@@ -210,13 +227,13 @@ export function LiuNianPanel({ r, year, onYearChange }: { r: PairResult; year: n
           <YearPicker year={year} onChange={onYearChange} />
         </div>
         <div className="mt-6 grid gap-6 border-t pt-5 md:grid-cols-2">
-          <PersonYear p={y.a} gan={y.gz.gan} />
-          <PersonYear p={y.b} gan={y.gz.gan} />
+          <PersonYear p={y.a} person={r.a} gz={y.gz} />
+          <PersonYear p={y.b} person={r.b} gz={y.gz} />
         </div>
       </Panel>
 
       <Panel>
-        <SectionTitle>今年相處節奏提醒</SectionTitle>
+        <SectionTitle>{year} 年相處節奏提醒</SectionTitle>
         <p className="text-base font-medium leading-relaxed">{rhythm[0]}</p>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed marker:text-muted-foreground">
           {rhythm.slice(1, -1).map((l) => (

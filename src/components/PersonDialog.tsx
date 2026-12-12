@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { CITY_PRESETS, computeChart, fmtLocal, pillarString } from '@/lib/bazi'
-import { cleanTags, newId, toBirthInput, type Person } from '@/lib/people'
+import { cleanName, cleanTags, newId, toBirthInput, validatePersonForm, type Person } from '@/lib/people'
+import { BIRTH_YEAR_RANGE, NAME_MAX_LEN } from '@/lib/rules'
 import { TagEditor } from './TagEditor'
 
 const blank = (): Person => ({
@@ -67,12 +68,10 @@ export function PersonDialog({
   }
 
   const submit = () => {
-    if (!p.name.trim()) return setError('請輸入暱稱')
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) return setError('請輸入完整的出生日期')
-    const year = Number(p.date.slice(0, 4))
-    if (year < 1901 || year > 2099) return setError('出生年份請介於 1901–2099')
-    if (!p.timeUnknown && !/^\d{2}:\d{2}$/.test(p.time)) return setError('請輸入出生時間，或勾選「時辰不明」')
-    onSave({ ...p, tags: cleanTags(p.tags), name: p.name.trim(), sample: initial?.sample && initial.name === p.name.trim() ? initial.sample : false })
+    const err = validatePersonForm(p)
+    if (err) return setError(err)
+    const name = cleanName(p.name)
+    onSave({ ...p, tags: cleanTags(p.tags), name, sample: initial?.sample && initial.name === name ? initial.sample : false })
   }
 
   const city = CITY_PRESETS.find((c) => c.id === p.cityId)
@@ -89,7 +88,7 @@ export function PersonDialog({
           <div className="grid grid-cols-[1fr_auto] items-end gap-4">
             <div className="grid gap-2">
               <Label htmlFor="pd-name">暱稱</Label>
-              <Input id="pd-name" value={p.name} onChange={(e) => set('name', e.target.value)} placeholder="例如：小安" />
+              <Input id="pd-name" value={p.name} maxLength={NAME_MAX_LEN} onChange={(e) => set('name', e.target.value)} placeholder="例如：小安" />
             </div>
             <RadioGroup value={p.gender} onValueChange={(v) => set('gender', v as Person['gender'])} className="flex h-9 items-center gap-4">
               <label className="flex items-center gap-1.5 text-sm"><RadioGroupItem value="female" />女</label>
@@ -100,7 +99,7 @@ export function PersonDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="grid gap-2">
               <Label htmlFor="pd-date">陽曆出生日期</Label>
-              <Input id="pd-date" type="date" min="1901-01-01" max="2099-12-31" value={p.date} onChange={(e) => set('date', e.target.value)} />
+              <Input id="pd-date" type="date" min={`${BIRTH_YEAR_RANGE.min}-01-01`} max={`${BIRTH_YEAR_RANGE.max}-12-31`} value={p.date} onChange={(e) => set('date', e.target.value)} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pd-time">出生時間</Label>

@@ -25,7 +25,7 @@ export async function copyText(text: string) {
 export function CopyPromptButton({ build, className }: { build: () => string; className?: string }) {
   return (
     <Button
-      className={cn('gap-2 shadow-none', className)}
+      className={cn('h-auto min-h-8 max-w-full gap-2 whitespace-normal text-left shadow-none', className)}
       onClick={async () => {
         await copyText(build())
         toast.success('已複製！', { description: '貼到任一 AI 對話中即可請它解盤' })
@@ -194,7 +194,7 @@ export function MiniChart({ name, chart }: { name: string; chart: Chart }) {
   return (
     <div className="min-w-0">
       <div className="mb-1.5 flex items-baseline gap-2">
-        <span className="truncate text-sm font-semibold">{name}</span>
+        <span className="truncate text-sm font-semibold" title={name}>{name}</span>
         <span className="text-xs text-muted-foreground">日主 {chart.dayMaster}{chart.dayMasterWuXing}</span>
       </div>
       <div className="grid grid-cols-4 gap-2 text-center">

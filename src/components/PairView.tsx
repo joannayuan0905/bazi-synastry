@@ -119,7 +119,7 @@ export function PairView({
     <div className="space-y-5">
       <div className="space-y-1">
         <p className="text-xs tracking-[0.12em] text-muted-foreground">雙人合盤</p>
-        <h2 className="text-2xl font-semibold">
+        <h2 className="text-2xl font-semibold break-all" title={`${r.a.name} × ${r.b.name}`}>
           {r.a.name} <span className="font-light text-faint">×</span> {r.b.name}
         </h2>
       </div>

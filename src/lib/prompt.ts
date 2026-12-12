@@ -69,7 +69,7 @@ export function yearBlock(r: PairResult, year: number): string {
     lines.push(`- ${p.name}：${t.theme}${t.favor}`)
     for (const h of p.hits) lines.push(`  - ${h.text}${h.focus ? `（${h.focus}）` : ''}`)
   }
-  lines.push('', '### 今年相處節奏提醒（規則摘要）')
+  lines.push('', `### ${year} 年相處節奏提醒（規則摘要）`)
   for (const l of yearRhythm(y)) lines.push(`- ${l}`)
   lines.push('', '### 流月（節氣月，北京時間交節）')
   for (const m of y.months) {

@@ -83,7 +83,7 @@ export const FAVOR_GUIDE: Record<WuXing, Record<Facet, Record<Polarity, string>>
   },
 }
 
-export const UNKNOWN_TIME_NOTE = '出生時辰不明，僅供參考'
+export const UNKNOWN_TIME_NOTE = '出生時辰不明，喜用神與做法僅供參考'
 
 export type StrengthType = '身弱' | '身強' | '中和'
 

@@ -40,7 +40,7 @@ describe('標籤清理與舊資料遷移', () => {
     expect(p.tags).toEqual([])
   })
   it('匯入保留自訂標籤（舊版會丟掉不在白名單的標籤）', () => {
-    const list = parseImport(JSON.stringify({ people: [{ name: 'A', date: '1990-01-01', time: '10:00', tags: ['伴侶', '球友'] }] }))
+    const { people: list } = parseImport(JSON.stringify({ people: [{ name: 'A', date: '1990-01-01', time: '10:00', tags: ['伴侶', '球友'] }] }))
     expect(list[0].tags).toEqual(['伴侶', '球友'])
   })
 })

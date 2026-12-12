@@ -5,7 +5,6 @@ import {
   KeyboardSensor,
   MouseSensor,
   TouchSensor,
-  closestCenter,
   useSensor,
   useSensors,
   type Announcements,
@@ -38,7 +37,6 @@ import {
   loadPeople,
   mergeImport,
   mergePeople,
-  movePerson,
   parseImport,
   savePeople,
   setSelf,
@@ -50,10 +48,11 @@ import {
 } from '@/lib/people'
 import { defaultLens, type LensId } from '@/lib/relationshipLens'
 import { createReport, defaultReportName, groupSummary, pairSummary, putReport, recomputeReport, type SavedReport } from '@/lib/reports'
-import { LIUNIAN_DEFAULT_YEAR } from '@/lib/rules'
+import { BIRTH_YEAR_ERROR, LIUNIAN_DEFAULT_YEAR } from '@/lib/rules'
 import { buildBlindUrl, buildShareUrl, modeFor, parseBlindHash, parseShareHash, type ViewMode } from '@/lib/share'
 import { analyzeGroup, analyzePair, type PersonRef } from '@/lib/synastry'
 import { applyTheme, readTheme, type Theme } from '@/lib/theme'
+import { reorderOnDrop, withinListBounds } from '@/lib/dragBounds'
 import { cn } from '@/lib/utils'
 
 const SELECTED_KEY = 'bazi-synastry:selected'
@@ -88,7 +87,8 @@ function chartsFor(list: Person[]) {
 function readSelected(): string[] | null {
   try {
     const s = localStorage.getItem(SELECTED_KEY)
-    return s ? (JSON.parse(s) as string[]) : null
+    const v = s ? (JSON.parse(s) as unknown) : null
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null
   } catch {
     return null
   }
@@ -183,6 +183,8 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const [saveDraft, setSaveDraft] = useState<SaveDraft | null>(null)
   const [lensPick, setLensPick] = useState<{ key: string; lens: LensId } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const loadedPeople = useRef<Person[] | null>(null)
+  const collision = useMemo(() => withinListBounds(), [])
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
@@ -200,7 +202,11 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   useEffect(() => {
     const handle = () => {
       const res = parseShareHash(location.hash)
-      if (!res) return
+      // 上一頁或手動清掉 hash：離開分享檢視，回到自己的人物清單（已存報告不靠 hash，不受影響）
+      if (!res) {
+        setTemp((t) => (t?.kind === 'share' ? null : t))
+        return
+      }
       if (!res.ok) {
         toast.error('無法開啟分享連結', { description: res.error })
         clearHash()
@@ -214,17 +220,22 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   }, [enterTemp])
 
   useEffect(() => {
-    loadPeople().then(({ people, storage }) => {
+    loadPeople().then(({ people, storage, issue }) => {
+      loadedPeople.current = people
       setPeople(people)
       setStorage(storage)
+      if (issue === 'corrupt')
+        toast.error('本機的人物資料讀不出來', { description: '原本的資料已原封保留並另存一份，不會被清掉；可以用「匯入 JSON」還原備份。', duration: 10000 })
+      else if (issue === 'repaired') toast('部分人物資料有缺漏，已自動修正', { description: '修正前的原始資料已另存一份。' })
       const saved = readSelected()
       setSelected(saved ? saved.filter((id) => people.some((p) => p.id === id)) : people.slice(0, 1).map((p) => p.id))
       setLoaded(true)
     })
   }, [])
 
+  // 剛載入的清單不寫回：載入失敗時畫面是空清單，寫回會把原本的資料蓋掉
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || people === loadedPeople.current) return
     savePeople(people, storage)
   }, [people, storage, loaded])
 
@@ -267,14 +278,15 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   const filtering = query.trim() !== '' || tagFilter.length > 0
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) setPeople((l) => movePerson(l, String(active.id), String(over.id)))
+    if (!over) return
+    setPeople((l) => reorderOnDrop(l, String(active.id), String(over.id)))
   }
   const nameOf = (id: string | number) => people.find((p) => p.id === id)?.name ?? ''
   const posOf = (id: string | number) => people.findIndex((p) => p.id === id) + 1
   const announcements: Announcements = {
     onDragStart: ({ active }) => `已拿起 ${nameOf(active.id)}，目前在第 ${posOf(active.id)} 位。`,
     onDragOver: ({ over }) => (over ? `已移到第 ${posOf(over.id)} 位` : '不在清單範圍內'),
-    onDragEnd: ({ active, over }) => (over ? `已放下 ${nameOf(active.id)}，在第 ${posOf(over.id)} 位` : `已放下 ${nameOf(active.id)}`),
+    onDragEnd: ({ active, over }) => (over ? `已放下 ${nameOf(active.id)}，在第 ${posOf(over.id)} 位` : `已取消拖曳，${nameOf(active.id)} 回到原位`),
     onDragCancel: ({ active }) => `已取消拖曳，${nameOf(active.id)} 回到原位`,
   }
   const tagOptions = useMemo(() => allTags(people), [people])
@@ -380,9 +392,9 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
 
   const doImport = async (file: File) => {
     try {
-      const list = parseImport(await file.text())
+      const { people: list, skipped } = parseImport(await file.text())
       setPeople((cur) => mergeImport(cur, list))
-      toast.success(`已匯入 ${list.length} 位人物`)
+      toast.success(`已匯入 ${list.length} 位人物`, skipped ? { description: `略過 ${skipped} 位：出生日期有誤，或不在支援範圍（${BIRTH_YEAR_ERROR}）` } : undefined)
     } catch (e) {
       toast.error(`匯入失敗：${(e as Error).message}`)
     }
@@ -442,12 +454,12 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
       {filtering && visible.length > 0 && <p className="px-1 pb-1.5 text-[11px] text-muted-foreground">清除篩選後可拖曳排序</p>}
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={collision}
         onDragEnd={onDragEnd}
         accessibility={{ announcements, screenReaderInstructions: { draggable: '按空白鍵拿起，上下鍵移動，再按空白鍵放下；按 Esc 取消。' } }}
       >
       <SortableContext items={visible.map((p) => p.id)} strategy={verticalListSortingStrategy}>
-      <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto" aria-label="人物清單">
+      <ul data-dnd-bounds className="-mx-1 flex-1 space-y-1 overflow-y-auto" aria-label="人物清單">
         {visible.map((p) => {
           const c = charts.get(p.id)
           const on = selected.includes(p.id)
@@ -465,7 +477,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
               <Checkbox id={`sel-${p.id}`} checked={on} onCheckedChange={(v) => toggle(p.id, v === true)} aria-label={`選取 ${p.name}`} />
               <label htmlFor={`sel-${p.id}`} className="min-w-0 flex-1 cursor-pointer">
                 <div className="flex items-baseline gap-1.5 overflow-hidden">
-                  <span className="max-w-full shrink-0 truncate text-[13px] font-medium">{p.name}</span>
+                  <span className="max-w-full shrink-0 truncate text-[13px] font-medium" title={p.name}>{p.name}</span>
                   {p.isSelf && <SelfBadge />}
                   {p.tags.length > 0 && <span className="min-w-0 truncate text-[11px] text-muted-foreground">{p.tags.join('・')}</span>}
                 </div>
@@ -611,7 +623,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
           </p>
         )}
       </div>
-      <div className="flex shrink-0 gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={keepTemp}>存入我的人物清單</Button>
         <Button size="sm" variant="ghost" onClick={closeTemp} className="gap-1">
           <X className="size-3.5" />
@@ -624,15 +636,15 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b bg-card">
-        <div className="flex h-12 items-center gap-3 px-3 sm:px-6">
+        <div className="flex min-h-12 flex-wrap items-center gap-x-3 px-3 sm:px-6">
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="人物清單" onClick={() => setSheetOpen(true)}>
             <Menu className="size-5" />
           </Button>
-          <h1 className="shrink-0 text-base font-semibold tracking-[0.06em]">
+          <h1 className="shrink-0 py-2 text-base font-semibold tracking-[0.06em]">
             八字<span className="mx-0.5 text-faint">・</span>合盤
           </h1>
           <span className="hidden text-xs text-muted-foreground lg:inline">排盤與干支互動參考</span>
-          <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+          <div data-testid="header-actions" className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
             <span className="mr-1 hidden rounded-md border bg-card px-2 py-0.5 text-xs md:inline">
               {refs.length === 0 ? '未選取' : mode === 'single' ? '個人' : mode === 'pair' ? '雙人' : mode === 'liunian' ? '雙人・流年' : `群組 ${refs.length} 人`}
             </span>
@@ -699,7 +711,7 @@ function Dashboard({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>刪除「{deleting?.name}」？</DialogTitle>
+            <DialogTitle className="break-all">刪除「{deleting?.name}」？</DialogTitle>
             <DialogDescription>刪除後無法復原，建議先匯出 JSON 備份。</DialogDescription>
           </DialogHeader>
           <DialogFooter>

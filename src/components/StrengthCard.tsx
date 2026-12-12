@@ -48,55 +48,58 @@ export function StrengthCard({ chart }: { chart: Chart }) {
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
         喜用神
       </SectionTitle>
-      <div className="grid gap-6 md:grid-cols-[minmax(0,17rem)_1fr]">
-        <div>
-          <p className="text-xl font-semibold">
-            <Verdict s={s} />
-            <span className="ml-2 align-middle text-sm font-semibold tabular text-foreground">{s.score} 分</span>
-          </p>
-          <dl data-testid="strength-roles" className="mt-4 space-y-3 text-sm">
-            <div>
-              <dt>
-                <span className="font-medium">喜用神</span>
-                <span className="text-muted-foreground">｜命盤缺少、補了會更順的能量</span>
-              </dt>
-              <dd className="mt-1 flex gap-4 text-base">
-                <span><span className="mr-1 text-xs text-muted-foreground">用神</span><WxChip el={s.yong} className="font-medium" /></span>
-                <span><span className="mr-1 text-xs text-muted-foreground">喜神</span><WxChip el={s.xi} /></span>
-              </dd>
-            </div>
-            <div>
-              <dt>
-                <span className="font-medium">忌神</span>
-                <span className="text-muted-foreground">｜已經偏多、再加容易過載的能量</span>
-              </dt>
-              <dd className="mt-1 text-base"><WxChip el={s.ji} /></dd>
-            </div>
-          </dl>
-        </div>
-        <div data-testid="favor-guide" className="min-w-0">
-          {guide.note && <p className="mb-2 text-xs text-muted-foreground">※ {guide.note}</p>}
-          <p data-testid="favor-summary" className="text-sm leading-relaxed">
-            {guide.summary.map((p, i) =>
-              typeof p === 'string' ? (
-                <span key={i}>{p}</span>
-              ) : (
-                <span key={i} className="mx-0.5 whitespace-nowrap font-semibold" style={{ color: WX_COLOR[p.element] }}>
-                  {p.element}
-                  <span className="text-xs font-normal text-muted-foreground">（{p.role}）</span>
-                </span>
-              ),
-            )}
-          </p>
-          <h4 data-testid="favor-heading" className="mt-4 mb-1.5 text-sm font-semibold">{guide.heading}</h4>
-          <ul data-testid="favor-actions" className="space-y-1.5 text-sm leading-relaxed">
-            {guide.actions.map((t) => (
-              <li key={t.text} className="flex gap-2">
-                <span aria-hidden className="mt-[0.55em] inline-block size-1.5 shrink-0 rounded-full" style={{ background: t.element ? WX_COLOR[t.element] : 'var(--muted-foreground)' }} />
-                <span className="min-w-0">{t.text}</span>
-              </li>
-            ))}
-          </ul>
+      {/* 以容器寬度決定並排，字體放大時自動改成上下堆疊 */}
+      <div className="@container">
+        <div className="grid gap-6 @xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
+          <div>
+            <p className="text-xl font-semibold">
+              <Verdict s={s} />
+              <span className="ml-2 align-middle text-sm font-semibold tabular text-foreground">{s.score} 分</span>
+            </p>
+            <dl data-testid="strength-roles" className="mt-4 space-y-3 text-sm">
+              <div>
+                <dt>
+                  <span className="font-medium">喜用神</span>
+                  <span className="text-muted-foreground">｜命盤缺少、補了會更順的能量</span>
+                </dt>
+                <dd className="mt-1 flex gap-4 text-base">
+                  <span><span className="mr-1 text-xs text-muted-foreground">用神</span><WxChip el={s.yong} className="font-medium" /></span>
+                  <span><span className="mr-1 text-xs text-muted-foreground">喜神</span><WxChip el={s.xi} /></span>
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <span className="font-medium">忌神</span>
+                  <span className="text-muted-foreground">｜已經偏多、再加容易過載的能量</span>
+                </dt>
+                <dd className="mt-1 text-base"><WxChip el={s.ji} /></dd>
+              </div>
+            </dl>
+          </div>
+          <div data-testid="favor-guide" className="min-w-0">
+            {guide.note && <p className="mb-2 text-xs text-muted-foreground">※ {guide.note}</p>}
+            <p data-testid="favor-summary" className="text-sm leading-relaxed">
+              {guide.summary.map((p, i) =>
+                typeof p === 'string' ? (
+                  <span key={i}>{p}</span>
+                ) : (
+                  <span key={i} className="mx-0.5 whitespace-nowrap font-semibold" style={{ color: WX_COLOR[p.element] }}>
+                    {p.element}
+                    <span className="text-xs font-normal text-muted-foreground">（{p.role}）</span>
+                  </span>
+                ),
+              )}
+            </p>
+            <h4 data-testid="favor-heading" className="mt-4 mb-1.5 text-sm font-semibold">{guide.heading}</h4>
+            <ul data-testid="favor-actions" className="space-y-1.5 text-sm leading-relaxed">
+              {guide.actions.map((t) => (
+                <li key={t.text} className="flex gap-2">
+                  <span aria-hidden className="mt-[0.55em] inline-block size-1.5 shrink-0 rounded-full" style={{ background: t.element ? WX_COLOR[t.element] : 'var(--muted-foreground)' }} />
+                  <span className="min-w-0">{t.text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       </div>
       <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
@@ -158,7 +161,7 @@ export function StrengthCompare({ people, matches }: { people: PersonRef[]; matc
         <tbody>
           {rows.map(({ p, s }) => (
             <tr key={p.id} className="border-b border-divider align-top last:border-b-0">
-              <th scope="row" className="max-w-[7rem] truncate py-2.5 pr-3 text-left font-normal">{p.name}</th>
+              <th scope="row" className="max-w-[7rem] truncate py-2.5 pr-3 text-left font-normal" title={p.name}>{p.name}</th>
               <td className="py-2.5 pr-3 whitespace-nowrap">
                 <Verdict s={s} />
                 <span className="ml-1 text-xs font-semibold tabular text-foreground">{s.score}</span>

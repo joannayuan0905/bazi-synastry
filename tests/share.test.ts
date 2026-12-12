@@ -92,9 +92,14 @@ describe('分享連結：不合法輸入一律優雅失敗', () => {
     expect(parseShareHash('#s=')?.ok).toBe(false)
   })
 
-  it('過長的名字會被截斷到 40 字', () => {
+  it('過長的名字會被截斷到 20 字（與新增、匯入一致）', () => {
     const res = decodeShare(wire({ v: 1, m: 's', y: 2026, p: [{ ...okPerson, n: '長'.repeat(100) }] }))
-    expect(res.ok && res.state.people[0].name.length).toBe(40)
+    expect(res.ok && res.state.people[0].name).toBe('長'.repeat(20))
+  })
+
+  it('出生年 1900、2100 可以分享開啟；1899、2101 回報錯誤', () => {
+    for (const d of ['1900-01-01', '2100-12-31']) expect(decodeShare(wire({ v: 1, m: 's', y: 2026, p: [{ ...okPerson, d }] })).ok, d).toBe(true)
+    for (const d of ['1899-12-31', '2101-01-01']) expect(decodeShare(wire({ v: 1, m: 's', y: 2026, p: [{ ...okPerson, d }] })).ok, d).toBe(false)
   })
 
   it('normalizePerson 產生的人物可以正常再分享', () => {

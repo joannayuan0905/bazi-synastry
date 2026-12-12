@@ -173,7 +173,14 @@ export function YunPanel({ chart }: { chart: Chart }) {
           sub={`${view.daYun.startYear}–${view.daYun.endYear}・${view.daYun.startAge}–${view.daYun.endAge} 歲`}
           gz={view.daYun.ganZhi}
           r={dyReading}
-          notice={!yun.current && view.daYun.startYear > thisYear ? '目前尚未進入第一步大運，先以本命盤與流年為準。' : undefined}
+          notice={
+            [
+              !yun.current && view.daYun.startYear > thisYear ? '目前尚未進入第一步大運，先以本命盤與流年為準。' : '',
+              chart.hasTime ? '' : '出生時辰不明，起運時間為估算，僅供參考。',
+            ]
+              .filter(Boolean)
+              .join('') || undefined
+          }
         />
         <FortuneCard
           testId="liunian-detail"

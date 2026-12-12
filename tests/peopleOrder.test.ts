@@ -55,11 +55,27 @@ describe('順序規則', () => {
     expect(ids(r.people).slice(0, 3)).toEqual(['sample-3', 'sample-1', 'sample-2'])
     expect(r.people.slice(3).map((p) => p.name)).toEqual(['新一', '新二'])
   })
-  it('匯入 JSON：已存在 id 保留原位置、內容覆蓋；新 id 放最後', () => {
+  it('匯入 JSON：依檔案順序還原、同 id 內容覆蓋；檔案沒有的現有人物接在後面維持原相對順序', () => {
     const cur = ['a', 'b', 'c'].map(mk)
-    const out = mergeImport(cur, [{ ...mk('b'), name: '新B' }, mk('z')])
-    expect(ids(out)).toEqual(['a', 'b', 'c', 'z'])
+    const out = mergeImport(cur, [mk('z'), { ...mk('b'), name: '新B' }])
+    expect(ids(out)).toEqual(['z', 'b', 'a', 'c'])
     expect(out[1].name).toBe('新B')
+  })
+  it('匯入 JSON：範例人物 id 已存在時也依檔案順序', () => {
+    const fileOrder = ['sample-3', 'mine', 'sample-1', 'sample-2']
+    const byId = new Map(SAMPLE_PEOPLE.map((p) => [p.id, p]))
+    const incoming = fileOrder.map((id) => byId.get(id) ?? mk(id))
+    const out = mergeImport(SAMPLE_PEOPLE, incoming)
+    expect(ids(out)).toEqual(fileOrder)
+  })
+  it('匯入 JSON：檔案順序與目前清單完全相反時照檔案還原', () => {
+    const cur = ['a', 'b', 'c'].map(mk)
+    expect(ids(mergeImport(cur, ['c', 'b', 'a'].map(mk)))).toEqual(['c', 'b', 'a'])
+  })
+  it('匯入 JSON：檔案中重複 id 只取第一筆（位置與內容）', () => {
+    const out = mergeImport([mk('a')], [{ ...mk('b'), name: 'B1' }, mk('a'), { ...mk('b'), name: 'B2' }])
+    expect(ids(out)).toEqual(['b', 'a'])
+    expect(out[0].name).toBe('B1')
   })
 })
 

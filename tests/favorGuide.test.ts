@@ -38,8 +38,8 @@ describe('favorGuide 規則庫', () => {
     expect(ACTION_HEADING).toEqual({ 身弱: '身弱的人可以這麼做：', 身強: '身強的人可以這麼做：', 中和: '能量中和的人可以這麼做：' })
   })
 
-  it('出生時辰不明時附註「出生時辰不明，僅供參考」', () => {
-    expect(UNKNOWN_TIME_NOTE).toBe('出生時辰不明，僅供參考')
+  it('出生時辰不明時附註「出生時辰不明，喜用神與做法僅供參考」（V1_2 §2.2 指定文字）', () => {
+    expect(UNKNOWN_TIME_NOTE).toBe('出生時辰不明，喜用神與做法僅供參考')
     expect(favorSummary({ yong: '木', xi: '水', ji: '金', verdict: '身弱' }, false).note).toBe(UNKNOWN_TIME_NOTE)
   })
 

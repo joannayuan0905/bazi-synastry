@@ -20,7 +20,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
         <div className="min-w-0 space-y-1">
           <p className="text-xs tracking-[0.12em] text-muted-foreground">群組合盤・{n} 人</p>
           <h2 className="text-2xl font-semibold">兩兩矩陣</h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm break-all text-muted-foreground">
             平均參考契合度 <span className="tabular font-medium text-foreground">{g.average}</span>
             {best && best !== worst && (
               <>
@@ -29,7 +29,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
             )}
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
           <SaveReportButton onClick={onSaveReport} />
           <CopyPromptButton build={() => buildGroupPrompt(g)} />
         </div>
@@ -43,7 +43,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
               <tr>
                 <th />
                 {g.members.map((m) => (
-                  <th key={m.id} className="px-1 pb-1 align-bottom text-xs font-normal whitespace-nowrap text-muted-foreground">
+                  <th key={m.id} title={m.name} className="max-w-[6rem] truncate px-1 pb-1 align-bottom text-xs font-normal whitespace-nowrap text-muted-foreground">
                     {m.name}
                   </th>
                 ))}
@@ -52,7 +52,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
             <tbody>
               {g.members.map((row, i) => (
                 <tr key={row.id}>
-                  <th className="pr-2 text-right text-xs font-normal whitespace-nowrap text-muted-foreground">
+                  <th title={row.name} className="max-w-[6rem] truncate pr-2 text-right text-xs font-normal whitespace-nowrap text-muted-foreground">
                     {row.name}
                   </th>
                   {g.members.map((col, j) => {
@@ -143,7 +143,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
             <ul className="space-y-2.5">
               {g.roles.map((r) => (
                 <li key={r.id} className="flex items-baseline gap-3 text-sm">
-                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  <span className="min-w-0 flex-1 truncate" title={r.name}>{r.name}</span>
                   <span className="rounded-sm border px-2 py-0.5">{r.role}</span>
                   <span className="hidden w-48 text-xs text-muted-foreground sm:inline">{r.desc}</span>
                 </li>
@@ -169,7 +169,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
             <tbody>
               {g.members.map((m) => (
                 <tr key={m.id} className="border-b border-divider last:border-0">
-                  <td className="py-2">{m.name}</td>
+                  <td className="max-w-[8rem] truncate py-2" title={m.name}>{m.name}</td>
                   {WU_XING.map((el) => (
                     <td
                       key={el}
@@ -203,7 +203,7 @@ export function GroupView({ g, onSaveReport }: { g: GroupResult; onSaveReport: (
           {open && (
             <div className="mx-auto w-full max-w-5xl overflow-y-auto px-4 pb-8 sm:px-6">
               <DrawerHeader className="px-0">
-                <DrawerTitle className="text-xl font-semibold">
+                <DrawerTitle className="text-xl font-semibold break-all" title={`${open.a.name} × ${open.b.name}`}>
                   {open.a.name} × {open.b.name}
                 </DrawerTitle>
                 <DrawerDescription>{SCORE_DISCLAIMER}</DrawerDescription>

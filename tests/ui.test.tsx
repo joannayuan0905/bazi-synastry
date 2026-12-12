@@ -317,10 +317,19 @@ describe('v1.2 微調：五行說明、喜用神單一摘要、大運流年四�
     }
   })
 
-  it('AC-06 時辰不明：喜用神與流年卡都顯示提示', () => {
+  it('AC-06 時辰不明：喜用神摘要、大運卡、流年卡都顯示提示', () => {
     const unknown = computeChart({ ...toBirthInput(SAMPLE_PEOPLE[0]), time: '', timeUnknown: true }, now)
-    expect(renderToStaticMarkup(<StrengthCard chart={unknown} />)).toContain('出生時辰不明，僅供參考')
-    expect(renderToStaticMarkup(<YunPanel chart={unknown} />)).toContain('出生時辰不明，僅供參考')
+    const s = renderToStaticMarkup(<StrengthCard chart={unknown} />)
+    expect(s).toContain('出生時辰不明，喜用神與做法僅供參考')
+    // 提示在白話總結上方
+    expect(s.indexOf('喜用神與做法僅供參考')).toBeLessThan(s.indexOf('data-testid="favor-summary"'))
+    const y = renderToStaticMarkup(<YunPanel chart={unknown} />)
+    for (const id of ['dayun-detail', 'liunian-detail']) {
+      const seg = y.split('data-testid="' + id + '"')[1].split('</article>')[0]
+      expect(seg, id).toMatch(/出生時辰不明，[^<]*僅供參考/)
+    }
+    // 有時辰的人不顯示
+    expect(renderToStaticMarkup(<StrengthCard chart={chart} />)).not.toContain('時辰不明，喜用神與做法')
   })
 
   it('AC-03 大運與流年卡：開頭總結＋固定四面向，原始十神與互動收進「命理依據」', () => {

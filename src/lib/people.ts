@@ -1,5 +1,6 @@
 import { CITY_PRESETS, type Gender, type ZiMode, type BirthInput } from './bazi'
 import { KV_STORE, withStore } from './idb'
+import { BIRTH_YEAR_ERROR, BIRTH_YEAR_RANGE, NAME_MAX_LEN } from './rules'
 
 /** 標籤是自由字串；這四個是預設選項 */
 export type Tag = string
@@ -67,45 +68,169 @@ export const SAMPLE_PEOPLE: Person[] = [
 /* ───────────── 儲存：IndexedDB，失敗退回 localStorage ───────────── */
 
 const KEY = 'people'
+const BACKUP_KEY = 'people-backup'
 const LS_KEY = 'bazi-synastry:people'
+const LS_BACKUP_KEY = 'bazi-synastry:people-backup'
 const SEEDED_KEY = 'bazi-synastry:seeded'
+/** 最多保留幾份損壞資料的備份 */
+const MAX_BACKUPS = 5
 
 const idbGet = <T,>(key: string) => withStore<T | undefined>(KV_STORE, 'readonly', (st) => st.get(key) as IDBRequest<T | undefined>)
 const idbSet = (key: string, value: unknown) => withStore(KV_STORE, 'readwrite', (st) => st.put(value, key))
 
 export type StorageKind = 'indexeddb' | 'localstorage' | 'memory'
 
-export async function loadPeople(): Promise<{ people: Person[]; storage: StorageKind }> {
-  let stored: Person[] | undefined
+/**
+ * 載入時發現的資料問題：
+ * - corrupt：整份讀不出來（JSON 壞掉、不是陣列）。原資料原封不動，另存一份備份，畫面當作沒有人物。
+ * - repaired：部分人物補了 id、去掉重複 id 或略過非物件項目。原資料另存備份後，寫回修好的版本。
+ */
+export type LoadIssue = 'corrupt' | 'repaired'
+
+export interface LoadResult {
+  people: Person[]
+  storage: StorageKind
+  issue?: LoadIssue
+}
+
+export interface BackupEntry {
+  at: number
+  raw: unknown
+}
+
+/**
+ * 把儲存的原始值整理成人物清單（純函式）：
+ * - 非陣列 → null（整份損壞）
+ * - 非物件項目略過；缺 id（或 id 不是非空字串）補新 id；重複 id 只保留第一筆
+ */
+export function sanitizeStored(raw: unknown): { people: Person[]; repaired: boolean } | null {
+  if (!Array.isArray(raw)) return null
+  const seen = new Set<string>()
+  const people: Person[] = []
+  let repaired = false
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      repaired = true
+      continue
+    }
+    const p = normalizePerson(item as Partial<Person>)
+    if (p.id !== (item as { id?: unknown }).id) repaired = true
+    if (seen.has(p.id)) {
+      repaired = true
+      continue
+    }
+    seen.add(p.id)
+    people.push(p)
+  }
+  return { people: singleSelf(people), repaired }
+}
+
+/** 追加一份備份（與最近一份相同就不重複存）；回傳是否成功 */
+async function backupRaw(storage: StorageKind, raw: unknown): Promise<boolean> {
+  const append = (list: unknown): BackupEntry[] | null => {
+    const prev = Array.isArray(list) ? (list as BackupEntry[]) : []
+    const last = prev[prev.length - 1]
+    if (last && JSON.stringify(last.raw) === JSON.stringify(raw)) return null
+    return [...prev, { at: Date.now(), raw }].slice(-MAX_BACKUPS)
+  }
+  if (storage === 'indexeddb') {
+    try {
+      const next = append(await idbGet<BackupEntry[]>(BACKUP_KEY))
+      if (next) await idbSet(BACKUP_KEY, next)
+      return true
+    } catch {
+      /* 退回 localStorage */
+    }
+  }
+  try {
+    let prev: unknown = null
+    try {
+      prev = JSON.parse(localStorage.getItem(LS_BACKUP_KEY) ?? 'null')
+    } catch {
+      /* 備份本身壞了：從頭開始 */
+    }
+    const next = append(prev)
+    if (next) localStorage.setItem(LS_BACKUP_KEY, JSON.stringify(next))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 讀出損壞資料的備份（最新的在最後） */
+export async function loadBackups(): Promise<BackupEntry[]> {
+  try {
+    const v = await idbGet<BackupEntry[]>(BACKUP_KEY)
+    if (Array.isArray(v)) return v
+  } catch {
+    /* 沒有 IndexedDB */
+  }
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_BACKUP_KEY) ?? 'null') as unknown
+    return Array.isArray(v) ? (v as BackupEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 載入人物清單。原則：載入失敗時絕不寫回空陣列或範例，壞資料原封不動並另存備份。
+ * 只有「部分修復」且備份成功時，才把修好的清單寫回（讓補上的 id 在重整後保持一致）。
+ */
+export async function loadPeople(): Promise<LoadResult> {
+  let raw: unknown
   let storage: StorageKind = 'indexeddb'
   try {
-    stored = await idbGet<Person[]>(KEY)
+    raw = await idbGet<unknown>(KEY)
   } catch {
     storage = 'localstorage'
+    let s: string | null = null
     try {
-      const s = localStorage.getItem(LS_KEY)
-      stored = s ? (JSON.parse(s) as Person[]) : undefined
+      s = localStorage.getItem(LS_KEY)
     } catch {
       storage = 'memory'
     }
+    if (s !== null) {
+      try {
+        raw = JSON.parse(s)
+      } catch {
+        // JSON 損毀：備份原字串（原 key 也不動），當作沒有人物
+        await backupRaw(storage, s)
+        return { people: [], storage, issue: 'corrupt' }
+      }
+    }
   }
-  // 舊資料遷移：缺 tags、tags 不是陣列等，一律正規化
-  if (stored) stored = Array.isArray(stored) ? singleSelf(stored.flatMap((p) => (p && typeof p === 'object' && p.id ? [normalizePerson(p)] : []))) : undefined
+
+  if (raw !== undefined && raw !== null) {
+    const clean = sanitizeStored(raw)
+    if (!clean) {
+      await backupRaw(storage, raw)
+      return { people: [], storage, issue: 'corrupt' }
+    }
+    if (clean.repaired) {
+      if (await backupRaw(storage, raw)) await savePeople(clean.people, storage)
+      return { people: clean.people, storage, issue: 'repaired' }
+    }
+    return { people: clean.people, storage }
+  }
+
   let seeded = false
   try {
     seeded = localStorage.getItem(SEEDED_KEY) === '1'
   } catch {
     /* 無 localStorage 時視為首次開啟 */
   }
-  if (!stored && !seeded) {
+  if (!seeded) {
     try {
       localStorage.setItem(SEEDED_KEY, '1')
     } catch {
       /* ignore */
     }
+    // 首次開啟：儲存位置確定是空的，直接存下範例人物（App 不會寫回剛載入的清單）
+    await savePeople(SAMPLE_PEOPLE, storage)
     return { people: SAMPLE_PEOPLE, storage }
   }
-  return { people: stored ?? [], storage }
+  return { people: [], storage }
 }
 
 export async function savePeople(people: Person[], storage: StorageKind): Promise<void> {
@@ -130,15 +255,54 @@ export function exportJson(people: Person[]): string {
   return JSON.stringify({ app: 'bazi-synastry', version: 1, exportedAt: new Date().toISOString(), people }, null, 2)
 }
 
-export function parseImport(text: string): Person[] {
+/** 姓名：trim 後截到 NAME_MAX_LEN 字（以字元計，emoji 不會被切半） */
+export const cleanName = (name: unknown): string => [...String(name ?? '').trim()].slice(0, NAME_MAX_LEN).join('').trim()
+
+/** 出生日期是否為合法日期，且年份在 BIRTH_YEAR_RANGE 內 */
+export function isSupportedBirthDate(date: unknown): boolean {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+  const [y, m, d] = date.split('-').map(Number)
+  if (y < BIRTH_YEAR_RANGE.min || y > BIRTH_YEAR_RANGE.max) return false
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+}
+
+/** 新增／編輯表單驗證：回傳錯誤訊息，通過時回傳空字串 */
+export function validatePersonForm(p: Pick<Person, 'name' | 'date' | 'time' | 'timeUnknown'>): string {
+  if (!cleanName(p.name)) return '請輸入暱稱'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) return '請輸入完整的出生日期'
+  if (!isSupportedBirthDate(p.date)) {
+    const year = Number(p.date.slice(0, 4))
+    return year < BIRTH_YEAR_RANGE.min || year > BIRTH_YEAR_RANGE.max ? BIRTH_YEAR_ERROR : '請輸入完整的出生日期'
+  }
+  if (!p.timeUnknown && !/^\d{2}:\d{2}$/.test(p.time)) return '請輸入出生時間，或勾選「時辰不明」'
+  return ''
+}
+
+export interface ImportResult {
+  people: Person[]
+  /** 出生日期不合法或超出 1900–2100 而略過的筆數 */
+  skipped: number
+}
+
+export function parseImport(text: string): ImportResult {
   const data = JSON.parse(text) as unknown
-  const list = Array.isArray(data) ? data : (data as { people?: unknown }).people
+  const list = Array.isArray(data) ? data : (data as { people?: unknown } | null)?.people
   if (!Array.isArray(list)) throw new Error('找不到人物清單')
-  return list.map((raw) => {
-    const r = raw as Partial<Person>
-    if (!r.name || !r.date) throw new Error('人物資料缺少暱稱或日期')
-    return normalizePerson(r)
-  })
+  let skipped = 0
+  const people: Person[] = []
+  for (const raw of list) {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Person>
+    const name = cleanName(r.name)
+    if (!name || !r.date) throw new Error('人物資料缺少暱稱或日期')
+    if (!isSupportedBirthDate(r.date)) {
+      skipped++
+      continue
+    }
+    people.push(normalizePerson({ ...r, name }))
+  }
+  if (!people.length && skipped) throw new Error(`沒有可匯入的人物（${BIRTH_YEAR_ERROR}）`)
+  return { people, skipped }
 }
 
 /* ───────────── 正規化與標籤 ───────────── */
@@ -158,7 +322,7 @@ export function cleanTags(raw: unknown): Tag[] {
 /** 任何來源（舊版儲存、匯入、分享）的人物資料都經過這裡，缺欄位補預設值 */
 export function normalizePerson(r: Partial<Person>): Person {
   return {
-    id: r.id ?? newId(),
+    id: typeof r.id === 'string' && r.id.trim() ? r.id : newId(),
     name: String(r.name ?? ''),
     gender: r.gender === 'male' ? 'male' : 'female',
     date: String(r.date ?? ''),
@@ -243,12 +407,18 @@ export function singleSelf(people: Person[]): Person[] {
 
 export const findSelf = (people: Person[]): Person | null => people.find((p) => p.isSelf) ?? null
 
-/** 從 JSON 備份匯入：已有本人時，匯入資料的本人標記一律忽略 */
+/**
+ * 從 JSON 備份匯入（§5 UI-1、§7 RV-4）：
+ * - 順序以檔案為準：檔案內的人依檔案順序排在最前面，同 id 以檔案內容覆蓋（含範例人物 id）
+ * - 檔案中重複的 id 只取第一筆（與 DS-2 一致）
+ * - 檔案中沒有的現有人物接在後面，彼此維持原相對順序，不刪除
+ * - 已有本人時，匯入資料的本人標記一律忽略
+ */
 export function mergeImport(cur: Person[], incoming: Person[]): Person[] {
   const keepSelf = findSelf(cur)
-  const map = new Map(cur.map((p) => [p.id, p]))
-  for (const p of incoming) map.set(p.id, p)
-  const merged = [...map.values()]
+  const fromFile = new Map<string, Person>()
+  for (const p of incoming) if (!fromFile.has(p.id)) fromFile.set(p.id, p)
+  const merged = [...fromFile.values(), ...cur.filter((p) => !fromFile.has(p.id))]
   return keepSelf ? setSelf(merged, keepSelf.id) : singleSelf(merged)
 }
 

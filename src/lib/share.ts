@@ -3,7 +3,8 @@
  *   #s=<base64url(UTF-8 JSON)>
  * JSON 使用精簡鍵並帶版本號 v，解碼時逐欄驗證，任何不合法的輸入都回傳錯誤而不拋例外。
  */
-import { normalizePerson, type Person } from './people'
+import { cleanName, normalizePerson, type Person } from './people'
+import { BIRTH_YEAR_RANGE } from './rules'
 
 export type ViewMode = 'single' | 'pair' | 'liunian' | 'group'
 
@@ -98,7 +99,7 @@ const fail = (error: string): DecodeResult => ({ ok: false, error })
 function validDate(d: unknown): d is string {
   if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false
   const [y, m, day] = d.split('-').map(Number)
-  if (y < 1901 || y > 2099) return false
+  if (y < BIRTH_YEAR_RANGE.min || y > BIRTH_YEAR_RANGE.max) return false
   const dt = new Date(Date.UTC(y, m - 1, day))
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === day
 }
@@ -132,7 +133,7 @@ export function decodeShare(payload: string): DecodeResult {
   const people: Person[] = []
   for (const [i, x] of w.p.entries()) {
     if (!x || typeof x !== 'object') return fail(`第 ${i + 1} 位人物資料錯誤`)
-    const name = typeof x.n === 'string' ? x.n.trim().slice(0, 40) : ''
+    const name = typeof x.n === 'string' ? cleanName(x.n) : ''
     if (!name) return fail(`第 ${i + 1} 位人物缺少名字`)
     if (x.g !== 'm' && x.g !== 'f') return fail(`${name} 的性別資料錯誤`)
     if (!validDate(x.d)) return fail(`${name} 的出生日期不合法`)

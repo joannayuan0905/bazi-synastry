@@ -315,22 +315,24 @@ export function monthAdvice(m: PairMonth): string {
   return (parts.length ? `${parts.join('；')}。` : '') + TONE_ADVICE[tone]
 }
 
-const YEAR_OPENING = {
-  harmony: '今年整體助力多於阻力，是適合一起往前推進的一年。',
-  steady: '今年整體起伏不大，關係的品質主要取決於日常的經營。',
-  tension: '今年外在變動較多，兩人可能都比較忙或比較累；這不代表關係不好，而是更需要彼此體諒。',
-} as const
+/** 開頭一句：寫出兩人名字與具體做法（不寫「今年」，選到過去或未來年份也通順） */
+const YEAR_OPENING: Record<PairYear['tone'], (a: string, b: string) => string> = {
+  harmony: (a, b) => `這一年兩人整體助力多於阻力，${a}和${b}可以趁這一年把想一起做的計畫排進行事曆。`,
+  steady: (a, b) => `這一年整體起伏不大，${a}和${b}維持每週固定一起吃頓飯或通一次電話的節奏就很夠。`,
+  tension: (a, b) => `這一年外在變動偏多，${a}和${b}容易都比較忙或比較累；不代表關係不好，可以提前講好各自需要休息的時間。`,
+}
 
-/** 「今年相處節奏提醒」 */
+/** 「{year} 年相處節奏提醒」：第一句總結、中間是具體提醒、最後一句是限制說明 */
 export function yearRhythm(y: PairYear): string[] {
-  const out: string[] = [YEAR_OPENING[y.tone]]
+  const out: string[] = [YEAR_OPENING[y.tone](y.a.name, y.b.name)]
   const focus = [y.a, y.b].flatMap((p) => p.hits.filter((h) => h.focus === '夫妻宮').map((h) => ({ who: p.name, h })))
   for (const { who, h } of focus)
-    out.push(`${who}的夫妻宮逢流年${h.relation.label}：${TRANSIT_RELATION_TEXT[h.relation.type]}`)
+    out.push(`${who}的日支（夫妻宮，代表最親密的關係）遇到流年${h.relation.label}：${TRANSIT_RELATION_TEXT[h.relation.type]}`)
+  if (!focus.length) out.push('流年本身看不出特別牽動兩人感情的地方，留意平常最常一起相處的時段，例如週末和下班後。')
   const good = y.months.filter((m) => m.tone === 'harmony')
   const hard = y.months.filter((m) => m.tone === 'tension')
-  if (good.length) out.push(`較和諧的月份：${good.map(liuYueTitle).join('、')}，適合安排旅行、重要對話或共同決定。`)
-  if (hard.length) out.push(`需要多些耐心的月份：${hard.map(liuYueTitle).join('、')}，可以提前預留休息，避免在疲累時討論敏感話題。`)
+  if (good.length) out.push(`較和諧的月份：${good.map(liuYueTitle).join('、')}，兩人可以把旅行、重要對話或一起做的決定排在這幾個月。`)
+  if (hard.length) out.push(`需要多些耐心的月份：${hard.map(liuYueTitle).join('、')}，可以提前把週末留給休息，敏感話題改在兩人精神好的時候當面聊。`)
   out.push('流年流月只描述外在節奏的傾向，真正決定相處品質的，仍是兩人願不願意溝通與調整。')
   return out
 }
