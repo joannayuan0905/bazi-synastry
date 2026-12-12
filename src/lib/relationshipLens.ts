@@ -49,6 +49,8 @@ export interface SideFavor {
   giver: Side
   receiver: Side
   role: '用神' | '喜神' | '忌神'
+  /** 接收方自己這個五行也偏旺（「旺了還需要」要另外白話說明） */
+  alsoStrong: boolean
 }
 export interface SideComplement {
   element: WuXing
@@ -87,6 +89,8 @@ export interface PairSignals {
   relations: LensRelation[]
   stemTalk: { combo: LensRelation[]; clash: LensRelation[] }
   tone: 'harmony' | 'steady' | 'tension'
+  /** 兩人命盤（四柱或三柱）一模一樣，例如同年同月同日同時辰 */
+  mirror: boolean
 }
 
 export interface LensBasis {
@@ -164,6 +168,10 @@ function structureOf(ab: string): Structure {
 
 const sigCache = new WeakMap<PairResult, PairSignals>()
 
+function samePillars(a: PairResult['a']['chart'], b: PairResult['b']['chart']): boolean {
+  return a.hasTime === b.hasTime && a.pillars.length === b.pillars.length && a.pillars.every((p, i) => p.gan === b.pillars[i].gan && p.zhi === b.pillars[i].zhi)
+}
+
 export function pairSignals(r: PairResult): PairSignals {
   const hit = sigCache.get(r)
   if (hit) return hit
@@ -193,7 +201,7 @@ export function pairSignals(r: PairResult): PairSignals {
     const st = receiver === 'a' ? sa : sb
     for (const el of charts[giver].strong) {
       const role = st.roles[el]
-      if (role === '用神' || role === '喜神' || role === '忌神') fav.push({ element: el, giver, receiver, role })
+      if (role === '用神' || role === '喜神' || role === '忌神') fav.push({ element: el, giver, receiver, role, alsoStrong: charts[receiver].strong.includes(el) })
     }
   }
   fav.sort((x, y) => elIdx(x.element) - elIdx(y.element) || sideIdx(x.giver) - sideIdx(y.giver))
@@ -244,6 +252,7 @@ export function pairSignals(r: PairResult): PairSignals {
     relations,
     stemTalk: { combo: stemItems('stemCombo'), clash: stemItems('stemClash') },
     tone,
+    mirror: samePillars(charts.a, charts.b),
   }
   sigCache.set(r, out)
   return out
@@ -313,7 +322,7 @@ class Ctx {
   /* 依據 */
   dmBasis(): LensBasis {
     const { ab, ba } = this.s.dm
-    return { signal: 'dayMaster', term: `日主互看：${this.n('a')}看${this.n('b')}為${ab}、${this.n('b')}看${this.n('a')}為${ba}`, plain: `${TEN_GOD_MEANING[ab]}；${TEN_GOD_MEANING[ba]}` }
+    return { signal: 'dayMaster', term: `日主互看：${this.n('a')}看${this.n('b')}為${ab}、${this.n('b')}看${this.n('a')}為${ba}`, plain: TEN_GOD_MEANING[ab] === TEN_GOD_MEANING[ba] ? `兩人互看都是${ab}：${TEN_GOD_MEANING[ab]}` : `${TEN_GOD_MEANING[ab]}；${TEN_GOD_MEANING[ba]}` }
   }
   strengthBasis(): LensBasis {
     const { a, b, gap } = this.s.strength
@@ -391,7 +400,7 @@ function partnerBlocks(x: Ctx): LensBlock[] {
     () => { const c = x.control; return c && c.ctrlTg === '偏財' ? hit(PARTNER.warmth.pianCai(n(c.ctrl), n(c.ruled)), 'watch', [x.dmBasis()]) : null },
     () => (x.peerTg === '比肩' ? hit(PARTNER.warmth.biJian(), 'neutral', [x.dmBasis()]) : null),
     () => (x.peerTg === '劫財' ? hit(PARTNER.warmth.jieCai(), 'watch', [x.dmBasis()]) : null),
-    () => { const f = s.favor.good.find((g) => g.role === '用神') ?? s.favor.good[0]; return f ? hit(PARTNER.warmth.yongBoost(n(f.giver), n(f.receiver), f.element, f.role), 'good', [x.favorBasis(f)], true) : null },
+    () => { const f = s.favor.good.find((g) => g.role === '用神') ?? s.favor.good[0]; return f ? hit(PARTNER.warmth.yongBoost(n(f.giver), n(f.receiver), f.element, f.alsoStrong), 'good', [x.favorBasis(f)], true) : null },
   ], () => hit(PARTNER.warmth.biJian(), 'neutral', [x.dmBasis()]))
 
   const conflict = resolve('partner.conflict', q[1], [
@@ -425,7 +434,7 @@ function partnerBlocks(x: Ctx): LensBlock[] {
       const g = s.favor.golden[0]
       if (!g) return null
       const f = s.favor.good.find((y) => y.element === g.element && y.giver === g.giver)!
-      return hit(PARTNER.longTerm.golden(n(g.giver), n(g.receiver), g.element, g.role, ELEMENT_FLAVOR[g.element]), 'good', [x.favorBasis(f)])
+      return hit(PARTNER.longTerm.golden(n(g.giver), n(g.receiver), g.element, ELEMENT_FLAVOR[g.element]), 'good', [x.favorBasis(f)])
     },
     () => { const el = s.bothStrong[0]; return el ? hit(PARTNER.longTerm.overload(ELEMENT_OVERLOAD[el]), 'watch', [x.elementBasis(el, '都偏旺')]) : null },
     () => { const el = s.sharedLack[0]; return el ? hit(PARTNER.longTerm.lack(ELEMENT_BLINDSPOT[el]), 'watch', [x.elementBasis(el, '都偏弱')]) : null },
@@ -564,7 +573,7 @@ function kinBlocks(x: Ctx): LensBlock[] {
     () => {
       const g = s.favor.golden[0]
       const f = g ? s.favor.good.find((y) => y.element === g.element && y.giver === g.giver)! : s.favor.good[0]
-      return f ? hit(KIN.together.favor(n(f.giver), n(f.receiver), f.element, f.role, FAVOR_GUIDE[f.element]['人際能量'].favorable), 'good', [x.favorBasis(f)]) : null
+      return f ? hit(KIN.together.favor(n(f.giver), n(f.receiver), f.element, f.role as '用神' | '喜神', FAVOR_GUIDE[f.element]['人際能量'].favorable), 'good', [x.favorBasis(f)]) : null
     },
   ], () => sharedTogether(x))
   return [ease, boundary, frequency, together]

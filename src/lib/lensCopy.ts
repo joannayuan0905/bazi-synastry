@@ -78,14 +78,17 @@ export const PARTNER = {
     pianCai: (ctrl: string, ruled: string): Line => ({ answer: `吸引力強，但溫度忽冷忽熱：${ctrl}覺得${ruled}很新鮮，${ruled}卻常覺得被牽著走。`, tip: '重要的約定講到具體日期。' }),
     biJian: (): Line => ({ answer: '像好朋友式的感情，平等自在，但浪漫要刻意安排。', tip: '每月一次「不是日常」的約會。' }),
     jieCai: (): Line => ({ answer: '熱的時候很熱，冷戰也來得快，兩人都在意公平。', tip: '吵完 24 小時內要有人先開口。' }),
-    yongBoost: (giver: string, receiver: string, el: WuXing, role: string): Line => ({ answer: `${giver}很旺的${el}剛好是${receiver}的${role}：${receiver}待在${giver}身邊比較容易回穩。`, tip: null }),
+    yongBoost: (giver: string, receiver: string, el: WuXing, alsoStrong: boolean): Line => ({
+      answer: `${giver}很旺的${el}剛好是${receiver}最需要的能量${alsoStrong ? `（${receiver}自己的${el}也不少，但整體底氣偏弱，還是需要這股力量撐著）` : ''}：${receiver}待在${giver}身邊比較容易回穩。`,
+      tip: null,
+    }),
   },
   conflict: {
     spouseClash: (): Line => ({ answer: `最容易吵的是生活步調——作息、做決定的快慢。`, tip: '重要安排提早三天講。' }),
     spousePunish: (kind: PunishKind): Line => ({ answer: `生活裡容易變成${PUNISH_SHORT[kind]}。`, tip: '約好輪流主導，這次你決定、下次我決定。' }),
     spouseHarm: (): Line => ({ answer: `不是大吵，是「你怎麼沒想到我」的小委屈慢慢累積。`, tip: '有委屈當天講，不讓對方猜。' }),
     stemClash: (): Line => ({ answer: `出發點常常相反，吵架時各講各的。`, tip: '先確認兩人要的結果一樣，再談做法。' }),
-    ji: (giver: string, receiver: string, el: WuXing, flavor: string): Line => ({ answer: `${giver}很旺的${el}是${receiver}的忌神：${giver}習慣的${flavor}，${receiver}久了可能覺得累。`, tip: `${receiver}把自己需要的恢復方式說清楚。` }),
+    ji: (giver: string, receiver: string, el: WuXing, flavor: string): Line => ({ answer: `${giver}很旺的${el}，正好是${receiver}最容易被耗到的地方：${giver}習慣的${flavor}，${receiver}久了可能覺得累。`, tip: `${receiver}把自己需要的恢復方式說清楚。` }),
     shangGuan: (advisor: string, other: string, advice: string): Line => ({ answer: `${advisor}一給建議，${other}聽起來像挑剔。`, tip: advice }),
     qiSha: (pressed: string, advice: string): Line => ({ answer: `${pressed}一覺得被管就會防衛。`, tip: advice }),
     jieCai: (advice: string): Line => ({ answer: '錢和主導權最容易計較。', tip: advice }),
@@ -101,7 +104,7 @@ export const PARTNER = {
     even: (): Line => ({ answer: '兩人強度相近，誰都不想先讓。約好輪流：這次你讓、下次我讓。', tip: '約一個兩人都能喊的「暫停」暗號。' }),
   },
   longTerm: {
-    golden: (giver: string, receiver: string, el: WuXing, role: string, flavor: string): Line => ({ answer: `${giver}的${el}是${receiver}的短板也是${role}（★黃金互補）：把需要${flavor}的事交給${giver}，${receiver}會輕鬆很多。`, tip: `${receiver}說出${giver}帶來的幫助。` }),
+    golden: (giver: string, receiver: string, el: WuXing, flavor: string): Line => ({ answer: `${giver}的${el}正好補上${receiver}最缺、也最需要的那一塊（★黃金互補）：把需要${flavor}的事交給${giver}，${receiver}會輕鬆很多。`, tip: `${receiver}說出${giver}帶來的幫助。` }),
     overload: (text: string): Line => ({ answer: text, tip: '約好吵架降溫規則：先離開 20 分鐘。' }),
     lack: (text: string): Line => ({ answer: text, tip: '把這類事列出來，輪流負責。' }),
   },
@@ -130,7 +133,7 @@ export const COWORKER = {
     jieCai: (): Line => ({ answer: '功勞、資源分配最容易計較。', tip: '分工與掛名事先講清楚。' }),
     shangGuan: (advisor: string, other: string): Line => ({ answer: `${advisor}的建議在${other}聽來像批評。`, tip: '先肯定一點，再提一個建議。' }),
     qiSha: (pressed: string, presser: string): Line => ({ answer: `${pressed}覺得被${presser}盯著，會下意識防衛。`, tip: `${presser}改問「卡在哪？」而不是「怎麼還沒好？」` }),
-    ji: (giver: string, receiver: string, el: WuXing): Line => ({ answer: `${giver}的旺${el}是${receiver}的忌神：${giver}的習慣會讓${receiver}壓力倍增。`, tip: `${receiver}把需要的節奏先講出來。` }),
+    ji: (giver: string, receiver: string, el: WuXing): Line => ({ answer: `${giver}很旺的${el}，剛好是${receiver}最吃不消的節奏：${giver}的習慣會讓${receiver}壓力倍增。`, tip: `${receiver}把需要的節奏先講出來。` }),
     none: (): Line => ({ answer: '沒有明顯的工作雷區。', tip: null }),
   },
   collab: {
@@ -157,7 +160,7 @@ export const BUSINESS = {
     control: (ctrl: string, ruled: string): Line => ({ answer: `${ctrl}習慣拍板、掌握資源；${ruled}會感到被壓。`, tip: `寫一張「誰決定什麼」表，給${ruled}在自己的範圍內有否決權。` }),
     biJian: (): Line => ({ answer: '兩人平起平坐，五五分最容易僵持。', tip: '事先約定僵持時由誰做最後決定（或找第三方）。' }),
     generate: (giver: string): Line => ({ answer: `${giver}容易付出比較多卻沒算進去。`, tip: '每月記錄雙方投入的時間和資源。' }),
-    ji: (giver: string, receiver: string, el: WuXing): Line => ({ answer: `${giver}的旺${el}是${receiver}的忌神：${giver}的作風會放大${receiver}的財務壓力。`, tip: '單筆超過一定金額要兩人都同意。' }),
+    ji: (giver: string, receiver: string, el: WuXing): Line => ({ answer: `${giver}很旺的${el}，剛好是${receiver}最容易被拖累的地方：${giver}的作風會放大${receiver}的財務壓力。`, tip: '單筆超過一定金額要兩人都同意。' }),
   },
   breakup: {
     monthClash: (): Line => ({ answer: `做事方式根本不同，忙起來最容易爆。`, tip: '先寫好退場條款。' }),
@@ -200,7 +203,7 @@ export const KIN = {
     monthClash: (): Line => ({ answer: '不建議長期一起做事（例如家族事業、合辦活動）。', tip: null }),
   },
   together: {
-    favor: (giver: string, receiver: string, el: WuXing, role: string, act: string): Line => ({ answer: `${giver}的${el}是${receiver}的${role}：${act}`, tip: null }),
+    favor: (giver: string, receiver: string, el: WuXing, role: '用神' | '喜神', act: string): Line => ({ answer: `${giver}的${el}正好是${receiver}${role === '用神' ? '最需要' : '用得上'}的能量：${act}`, tip: null }),
     shared: (el: WuXing, act: string): Line => ({ answer: `兩人都偏${el}：${act}`, tip: null }),
   },
 }
@@ -219,17 +222,31 @@ export const RESONANCE_TEXT = {
 
 /* ───────────── 方向 A：視角結論句、類型標籤、五行互補速查 ───────────── */
 
-export type GoodKind = 'complement' | 'harmony' | 'control' | 'generate' | 'peer'
+/** complement：雙向互補；oneway：只有一方補另一方；mirror：兩人命盤相同 */
+export type GoodKind = 'complement' | 'oneway' | 'mirror' | 'harmony' | 'control' | 'generate' | 'peer'
 export type WatchKind = 'clash' | 'ji' | 'jieCai' | 'lack' | 'tension' | 'none'
 type LensKey = 'partner' | 'coworker' | 'business' | 'kin'
 
-export const LENS_TAG: Record<GoodKind, string> = { complement: '互補型', harmony: '默契型', control: '分工型', generate: '照顧型', peer: '平輩型' }
+export const LENS_TAG: Record<GoodKind, string> = { complement: '互補型', oneway: '補位型', mirror: '同頻型', harmony: '默契型', control: '分工型', generate: '照顧型', peer: '平輩型' }
 
+/** 只有單向補（giver → receiver）時的結論前半句：不寫「互相」「彼此」 */
+export const LENS_GOOD_ONEWAY: Record<LensKey, (giver: string, receiver: string) => string> = {
+  partner: (g, r) => `${g}剛好補到${r}缺的那一塊`,
+  coworker: (g, r) => `${g}的強項正好補上${r}的空缺，分工很自然`,
+  business: (g, r) => `${g}的專長和資源剛好補上${r}的缺口`,
+  kin: (g, r) => `${r}在${g}身邊，能補到自己缺的能量`,
+}
+
+/** 兩人命盤相同時，速查的空狀態 */
+export const QUICK_MIRROR = '兩人命盤相同，五行強弱一模一樣，沒有誰補誰；兩人都缺的部分要一起從外面補。'
+export const QUICK_NONE = '兩人五行分布相近，沒有明顯誰補誰。'
+
+/** oneway 由 LENS_GOOD_ONEWAY 帶人名產生，這裡留空 */
 export const LENS_GOOD: Record<LensKey, Record<GoodKind, string>> = {
-  partner: { complement: '你們剛好補到彼此缺的那一塊', harmony: '你們生活上很有默契', control: '你們一個認真經營、一個守得住承諾', generate: '一個會照顧人、一個在身邊特別安心', peer: '你們像好朋友一樣平等自在' },
-  coworker: { complement: '你們能力互補、分工很自然', harmony: '你們溝通一點就通', control: '一個定方向、一個推進，分工清楚', generate: '一個出點子、一個收斂，一來一回很有效率', peer: '你們路線相近、各管一塊最順' },
-  business: { complement: '你們的專長和資源剛好互補', harmony: '你們對方向容易有共識', control: '一個敢拍板、一個能執行', generate: '一個衝前線、一個顧後方', peer: '你們平起平坐、各有所長' },
-  kin: { complement: '你們能互相補到對方缺的能量', harmony: '在一起很放鬆、不說話也不尷尬', control: '一個習慣照顧、一個習慣被照顧', generate: '一個愛付出、一個很信任對方', peer: '你們像同輩一樣自在' },
+  partner: { complement: '你們剛好補到彼此缺的那一塊', oneway: '', mirror: '你們的命盤幾乎一模一樣，想法和步調很同頻', harmony: '你們生活上很有默契', control: '你們一個認真經營、一個守得住承諾', generate: '一個會照顧人、一個在身邊特別安心', peer: '你們像好朋友一樣平等自在' },
+  coworker: { complement: '你們能力互補、分工很自然', oneway: '', mirror: '你們的思路和節奏幾乎一樣，一開口就懂對方', harmony: '你們溝通一點就通', control: '一個定方向、一個推進，分工清楚', generate: '一個出點子、一個收斂，一來一回很有效率', peer: '你們路線相近、各管一塊最順' },
+  business: { complement: '你們的專長和資源剛好互補', oneway: '', mirror: '你們看事情的角度幾乎一樣，決策很快有共識', harmony: '你們對方向容易有共識', control: '一個敢拍板、一個能執行', generate: '一個衝前線、一個顧後方', peer: '你們平起平坐、各有所長' },
+  kin: { complement: '你們能互相補到對方缺的能量', oneway: '', mirror: '你們像照鏡子一樣，很懂對方的脾氣', harmony: '在一起很放鬆、不說話也不尷尬', control: '一個習慣照顧、一個習慣被照顧', generate: '一個愛付出、一個很信任對方', peer: '你們像同輩一樣自在' },
 }
 
 export const LENS_WATCH: Record<LensKey, Record<WatchKind, string>> = {
@@ -246,4 +263,78 @@ export const LENS_QUICK: Record<LensKey, (giver: string, receiver: string, el: W
   coworker: (g, r, el) => `${ELEMENT_WORK_ROLE[el]}交給${g}，${r}能省下很多力氣。`,
   business: (g, r, el) => `${g}的${el}補到${r}的缺口：${ELEMENT_WORK_ROLE[el]}可以由${g}主責。`,
   kin: (g, r, el, flavor) => `和${g}相處時，${r}比較容易補到${el}代表的${flavor}。`,
+}
+
+/* ───────────── 互動摩擦與避雷：只寫「什麼情境會擦槍走火＋怎麼避開」，不重複相處重點的句子 ───────────── */
+
+export interface FrictionLine {
+  /** 情境標題，例「計畫被打亂時」 */
+  title: string
+  answer: string
+  tip: string
+}
+
+/** 各視角最常起摩擦的場景（沖的情境句用） */
+export const LENS_SCENE: Record<LensKey, string> = { partner: '生活安排', coworker: '工作排程', business: '重大決策', kin: '家裡的安排' }
+
+export const FRICTION = {
+  clash: (scene: string): FrictionLine => ({ title: '計畫被打亂時', answer: `${scene}只要臨時變動，兩人步調就對不上，語氣容易一下子變衝。`, tip: '有變動先預告，給對方半天緩衝再決定。' }),
+  punish: (kind: PunishKind): FrictionLine => ({ title: '覺得不公平時', answer: `摩擦多半不是當場爆發，而是心裡默默累積${PUNISH_SHORT[kind]}。`, tip: '每隔一陣子主動問一句：「最近有沒有哪裡覺得不公平？」' }),
+  harm: (): FrictionLine => ({ title: '小事沒被注意到時', answer: '對方沒留意的小細節，很容易被解讀成「不在乎」。', tip: '在意的事直接說出口，不要期待對方猜到。' }),
+  stemClash: (): FrictionLine => ({ title: '目標沒對齊時', answer: '兩人想要的結果不一樣卻沒講開，越討論越像在辯論。', tip: '討論前先各講一句「我希望最後變成什麼樣」。' }),
+  jieCai: (lens: LensKey): FrictionLine => FRICTION_JIECAI[lens],
+  shangGuan: (advisor: string, other: string): FrictionLine => ({ title: '給建議的時候', answer: `${advisor}的直話在${other}耳裡容易變成否定，好意反而成了心結。`, tip: `${advisor}先說一句認同，再提一個具體建議。` }),
+  qiSha: (pressed: string, presser: string): FrictionLine => ({ title: '被催的時候', answer: `${presser}一著急就盯得很緊，${pressed}會覺得自己不被信任。`, tip: `${presser}先問進度卡在哪，再談時間。` }),
+  pianCai: (ctrl: string, ruled: string): FrictionLine => ({ title: '熱度忽高忽低時', answer: `${ctrl}的熱情來得快也退得快，${ruled}容易不確定自己的位置。`, tip: `${ctrl}把答應的事講到具體日期。` }),
+  ji: (giver: string, receiver: string, habit: string): FrictionLine => ({ title: '一方累了的時候', answer: `${receiver}狀態不好時，${giver}${habit}的那一面最容易讓人喘不過氣。`, tip: `${giver}察覺${receiver}話變少，就先放慢、少排行程。` }),
+  gap: (strong: string, weak: string): FrictionLine => ({ title: '意見不同時', answer: `${strong}說話快、拍板也快，${weak}常常還沒想清楚就被決定了。`, tip: `${strong}講完先停三秒，問${weak}：「你的想法呢？」` }),
+  tension: (): FrictionLine => ({ title: '相處時間太長時', answer: '在一起久了耐心會先用完，小事也容易被放大。', tip: '見面或合作的時間抓短一點，在還愉快的時候結束。' }),
+}
+
+/** 平輩又愛比較：錢、功勞、主導權，各視角換成該關係最常計較的東西 */
+const FRICTION_JIECAI: Record<LensKey, FrictionLine> = {
+  partner: { title: '談到錢和誰說了算時', answer: '誰付出得多、誰做決定，一旦算不清楚，小事也會翻成舊帳。', tip: '共同開銷和輪流做主的規則先約好，不靠默契。' },
+  coworker: { title: '分功勞的時候', answer: '成果是誰的、誰在主管面前報告，沒講清楚就會暗中較勁。', tip: '開案時就寫好分工與掛名。' },
+  business: { title: '分紅與加碼時', answer: '誰出的錢多、誰出的力多，兩人心裡的算法不一樣。', tip: '出資、出力怎麼換算成分紅，事先寫進合約。' },
+  kin: { title: '借錢和人情往來時', answer: '一次沒還清的錢或人情，會在之後的相處裡默默記著。', tip: '借錢講好金額和期限，不方便就直接說不方便。' },
+}
+
+/** 兩人都偏旺：同一種脾氣撞在一起（和 ELEMENT_OVERLOAD 不同句，避免兩個分頁重複） */
+export const FRICTION_OVERLOAD: Record<WuXing, Omit<FrictionLine, 'title'>> = {
+  木: { answer: '兩人都愛開新局，事情一多就互相催，最後誰都收不了尾。', tip: '開新計畫前，先一起砍掉一件舊的。' },
+  火: { answer: '情緒一起上來時沒有人踩煞車，一句氣話就能吵大。', tip: '約好暗號，任何一方喊停就先各自冷靜 20 分鐘。' },
+  土: { answer: '兩人都習慣先等等看，該拍板的事一拖再拖，最後變成互相埋怨。', tip: '重要決定訂截止日，時間到就照當下最好的選項做。' },
+  金: { answer: '兩人都覺得自己比較有道理，爭對錯時沒人願意先鬆口。', tip: '先講「我們要的是同一件事」，再談誰的做法。' },
+  水: { answer: '想法都變得快，一件事反覆討論，最後沒人記得結論是什麼。', tip: '每次討論的最後一分鐘，把結論寫成一句話傳給對方。' },
+}
+
+/** 兩人都偏弱：都不擅長、互相等對方的事 */
+export const FRICTION_BLINDSPOT: Record<WuXing, Omit<FrictionLine, 'title'>> = {
+  木: { answer: '需要有人起頭的時候，兩人都在等對方，機會就這樣過去。', tip: '輪流當發起人：這個月你開頭、下個月換我。' },
+  火: { answer: '心裡有感謝或不滿都悶著，對方只能用猜的。', tip: '每週說一件感謝對方的事、一件希望調整的事。' },
+  土: { answer: '繳費、收尾這些瑣事都以為對方會做，最後兩人一起漏掉。', tip: '把例行瑣事列成清單，一人認領一半。' },
+  金: { answer: '該說不的時候都不好意思開口，結果兩人一起吃悶虧。', tip: '事先約好底線，遇到時照約定拒絕，不用臨場硬撐。' },
+  水: { answer: '有疑問都不想先問，誤會擺著不處理就越滾越大。', tip: '覺得怪怪的當天就問，問一句比猜一天省事。' },
+}
+export const FRICTION_OVERLOAD_TITLE = '同一種脾氣撞在一起時'
+export const FRICTION_BLINDSPOT_TITLE = '兩人都不想碰的事'
+
+/** 命盤上沒有明顯摩擦訊號時，各視角的日常避雷（至少補到 2 條） */
+export const FRICTION_FALLBACK: Record<LensKey, FrictionLine[]> = {
+  partner: [
+    { title: '忙起來的時候', answer: '兩人都忙時，最容易把對方的情緒擺到最後。', tip: '再忙也留十分鐘，問一句「今天還好嗎？」' },
+    { title: '習慣不同的時候', answer: '作息、整潔、花錢習慣的小差異，放久了會變成大不滿。', tip: '每個月挑一件小習慣好好談，不要一次清算。' },
+  ],
+  coworker: [
+    { title: '交接不清楚時', answer: '口頭交代的事最容易漏，最後變成「我以為你知道」。', tip: '交辦事項一律留文字紀錄。' },
+    { title: '分工重疊時', answer: '兩人都插手同一件事，反而拖慢進度。', tip: '開工前講清楚誰拍板、誰支援。' },
+  ],
+  business: [
+    { title: '約定沒寫下來時', answer: '口頭講好的分潤和責任，半年後各自記得的版本會不一樣。', tip: '所有約定寫成書面，雙方簽名留存。' },
+    { title: '方向要調整時', answer: '一方想轉向、另一方還在原路，雙方都覺得被對方拖累。', tip: '每季固定開一次方向會議再調整。' },
+  ],
+  kin: [
+    { title: '太熟的時候', answer: '因為熟，講話少了分寸，一句玩笑也可能刺到人。', tip: '再熟也保留「謝謝」和「不好意思」。' },
+    { title: '看不慣對方選擇時', answer: '對方的決定不合自己的意，忍不住就想給意見。', tip: '對方沒開口問，就先當聽眾。' },
+  ],
 }

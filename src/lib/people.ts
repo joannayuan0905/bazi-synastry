@@ -287,6 +287,24 @@ export function validatePersonForm(p: Pick<Person, 'name' | 'date' | 'time' | 't
   return ''
 }
 
+/** 年份是否超出 1900–2100（日期格式完整時才判斷，打字中途不跳錯） */
+export function birthYearIssue(date: string): string {
+  const m = /^(\d{4,})-\d{2}-\d{2}$/.exec(date)
+  if (!m) return ''
+  const y = Number(m[1])
+  return y < BIRTH_YEAR_RANGE.min || y > BIRTH_YEAR_RANGE.max ? BIRTH_YEAR_ERROR : ''
+}
+
+/** 驗證錯誤對應的欄位：按儲存失敗時捲過去並聚焦 */
+export function fieldForError(err: string): string | null {
+  if (!err) return null
+  if (err.includes('暱稱')) return 'pd-name'
+  if (err.includes('時間')) return 'pd-time'
+  return 'pd-date'
+}
+
+export const YEAR_FIX_HINT = `出生年份需在 ${BIRTH_YEAR_RANGE.min}–${BIRTH_YEAR_RANGE.max} 之間，修正後就會顯示預覽四柱。`
+
 export interface ImportResult {
   people: Person[]
   /** 出生日期不合法或超出 1900–2100 而略過的筆數 */

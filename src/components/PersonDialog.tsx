@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { CITY_PRESETS, computeChart, fmtLocal, pillarString } from '@/lib/bazi'
-import { cleanName, cleanTags, newId, toBirthInput, validatePersonForm, type Person } from '@/lib/people'
+import { YEAR_FIX_HINT, birthYearIssue, cleanName, cleanTags, fieldForError, newId, toBirthInput, validatePersonForm, type Person } from '@/lib/people'
 import { BIRTH_YEAR_RANGE, NAME_MAX_LEN } from '@/lib/rules'
 import { TagEditor } from './TagEditor'
 
@@ -31,6 +31,77 @@ const blank = (): Person => ({
   createdAt: Date.now(),
 })
 
+/** 出生日期欄：年份超出範圍時欄位標紅、緊貼欄位下方顯示錯誤 */
+export function BirthDateField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const issue = birthYearIssue(value)
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="pd-date">陽曆出生日期</Label>
+      <Input
+        id="pd-date"
+        type="date"
+        min={`${BIRTH_YEAR_RANGE.min}-01-01`}
+        max={`${BIRTH_YEAR_RANGE.max}-12-31`}
+        value={value}
+        aria-invalid={issue ? true : undefined}
+        aria-describedby={issue ? 'pd-date-error' : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {issue && (
+        <p id="pd-date-error" data-testid="date-error" role="alert" className="text-xs text-destructive">
+          {issue}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 預覽四柱：年份不合法時不排盤，改提示先修正年份 */
+export function BirthPreview({ p }: { p: Person }) {
+  if (birthYearIssue(p.date)) {
+    return (
+      <p data-testid="preview-blocked" className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+        {YEAR_FIX_HINT}
+      </p>
+    )
+  }
+  let preview = ''
+  let solarNote = ''
+  try {
+    const c = computeChart(toBirthInput(p))
+    preview = pillarString(c)
+    if (c.tzCorrection) solarNote = `${c.tzCorrection.note}。`
+    if (c.trueSolar) {
+      const t = c.trueSolar
+      solarNote += `真太陽時 ${fmtLocal(t.solar)}（經度 ${t.longitudeMinutes >= 0 ? '+' : ''}${t.longitudeMinutes.toFixed(1)} 分、均時差 ${t.eotMinutes >= 0 ? '+' : ''}${t.eotMinutes.toFixed(1)} 分）`
+    }
+  } catch {
+    return null
+  }
+  return (
+    <div data-testid="birth-preview" className="rounded-md border border-dashed px-3 py-2 text-sm">
+      <span className="text-muted-foreground">預覽四柱：</span>
+      <span className="tracking-wider">{preview}</span>
+      {solarNote && <div className="mt-1 text-xs text-muted-foreground">{solarNote}</div>}
+    </div>
+  )
+}
+
+/** 儲存列（sticky 在表單底部）：驗證錯誤顯示在儲存鈕正上方，不用捲動就看得到 */
+export function PersonFormFooter({ error, onCancel, onSave }: { error: string; onCancel: () => void; onSave: () => void }) {
+  return (
+    <DialogFooter data-testid="person-form-footer" className="sticky bottom-0 z-10 -mb-4 grid grid-cols-[auto_1fr] gap-2 bg-popover sm:flex sm:items-center">
+      {error && (
+        <p data-testid="form-error" role="alert" className="col-span-2 text-sm font-medium text-destructive sm:mr-auto">
+          {error}
+        </p>
+      )}
+      <Button variant="ghost" className="h-11 sm:h-8" onClick={onCancel}>取消</Button>
+      <Button className="h-11 text-base sm:h-8 sm:text-sm" onClick={onSave}>儲存</Button>
+    </DialogFooter>
+  )
+}
+
 export function PersonDialog({
   open,
   onOpenChange,
@@ -43,34 +114,29 @@ export function PersonDialog({
   onSave: (p: Person) => void
 }) {
   const [p, setP] = useState<Person>(initial ?? blank())
-  const [error, setError] = useState('')
+  const [submitted, setSubmitted] = useState(false)
 
   useEffect(() => {
     if (open) {
       setP(initial ? { ...initial } : blank())
-      setError('')
+      setSubmitted(false)
     }
   }, [open, initial])
 
   const set = <K extends keyof Person>(k: K, v: Person[K]) => setP((x) => ({ ...x, [k]: v }))
 
-  let preview = ''
-  let solarNote = ''
-  try {
-    const c = computeChart(toBirthInput(p))
-    preview = pillarString(c)
-    if (c.tzCorrection) solarNote = `${c.tzCorrection.note}。`
-    if (c.trueSolar) {
-      const t = c.trueSolar
-      solarNote += `真太陽時 ${fmtLocal(t.solar)}（經度 ${t.longitudeMinutes >= 0 ? '+' : ''}${t.longitudeMinutes.toFixed(1)} 分、均時差 ${t.eotMinutes >= 0 ? '+' : ''}${t.eotMinutes.toFixed(1)} 分）`
-    }
-  } catch {
-    preview = ''
-  }
+  // 按過一次儲存後，錯誤隨輸入即時更新，修好就自動消失
+  const error = submitted ? validatePersonForm(p) : ''
 
   const submit = () => {
     const err = validatePersonForm(p)
-    if (err) return setError(err)
+    if (err) {
+      setSubmitted(true)
+      const el = document.getElementById(fieldForError(err) ?? '')
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el?.focus({ preventScroll: true })
+      return
+    }
     const name = cleanName(p.name)
     onSave({ ...p, tags: cleanTags(p.tags), name, sample: initial?.sample && initial.name === name ? initial.sample : false })
   }
@@ -98,10 +164,7 @@ export function PersonDialog({
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="pd-date">陽曆出生日期</Label>
-              <Input id="pd-date" type="date" min={`${BIRTH_YEAR_RANGE.min}-01-01`} max={`${BIRTH_YEAR_RANGE.max}-12-31`} value={p.date} onChange={(e) => set('date', e.target.value)} />
-            </div>
+            <BirthDateField value={p.date} onChange={(v) => set('date', v)} />
             <div className="grid gap-2">
               <Label htmlFor="pd-time">出生時間</Label>
               <Input id="pd-time" type="time" value={p.time} disabled={p.timeUnknown} onChange={(e) => set('time', e.target.value)} />
@@ -197,21 +260,11 @@ export function PersonDialog({
             <Textarea id="pd-note" rows={2} value={p.note} onChange={(e) => set('note', e.target.value)} />
           </div>
 
-          {preview && (
-            <div className="rounded-md border border-dashed px-3 py-2 text-sm">
-              <span className="text-muted-foreground">預覽四柱：</span>
-              <span className="tracking-wider">{preview}</span>
-              {solarNote && <div className="mt-1 text-xs text-muted-foreground">{solarNote}</div>}
-            </div>
-          )}
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <BirthPreview p={p} />
         </div>
 
-        {/* 儲存列固定在表單底部：手機上不用捲到最下面才按得到 */}
-        <DialogFooter data-testid="person-form-footer" className="sticky bottom-0 z-10 -mb-4 grid grid-cols-[auto_1fr] gap-2 bg-popover sm:flex">
-          <Button variant="ghost" className="h-11 sm:h-8" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button className="h-11 text-base sm:h-8 sm:text-sm" onClick={submit}>儲存</Button>
-        </DialogFooter>
+        {/* 儲存列固定在表單底部：手機上不用捲到最下面才按得到；錯誤也放這裡 */}
+        <PersonFormFooter error={error} onCancel={() => onOpenChange(false)} onSave={submit} />
       </DialogContent>
     </Dialog>
   )

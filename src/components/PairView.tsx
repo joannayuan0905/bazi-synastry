@@ -87,7 +87,7 @@ export function LensHero({ r, lens }: { r: PairResult; lens: LensId }) {
             </ul>
           )}
         </div>
-        <aside data-testid="lens-quick" className="min-w-0 border-t bg-aside px-4 py-4 sm:px-5 md:border-t-0 md:border-l">
+        <aside data-testid="lens-quick" data-direction={v.quickDirection} className="min-w-0 border-t bg-aside px-4 py-4 sm:px-5 md:border-t-0 md:border-l">
           <div className="flex items-baseline justify-between border-b border-divider pb-2">
             <h3 className="text-sm font-semibold">五行互補速查</h3>
             <span className="text-xs text-muted-foreground">誰補誰</span>
@@ -108,7 +108,7 @@ export function LensHero({ r, lens }: { r: PairResult; lens: LensId }) {
               ))}
             </ul>
           ) : (
-            <p className="pt-3 text-sm text-muted-foreground">兩人五行分布相近，沒有明顯誰補誰。</p>
+            <p data-testid="lens-quick-empty" className="pt-3 text-sm text-muted-foreground">{v.quickEmpty}</p>
           )}
         </aside>
       </div>
@@ -164,18 +164,20 @@ export function LensSections({ r, lens, initial = 'focus' }: { r: PairResult; le
   const [section, setSection] = useState<LensSection>(initial)
   const v = useMemo(() => lensView(r, lens), [r, lens])
   return (
-    <Tabs data-testid="lens-sections" data-lens={lens} value={section} onValueChange={(x) => setSection(x as LensSection)} className="gap-0 overflow-hidden rounded-[10px] border bg-card">
-      <div className="flex items-end justify-between gap-3 border-b px-4 sm:px-6">
-        <TabsList variant="line" className="h-11 justify-start gap-5 p-0">
+    // overflow-clip（不是 hidden）：clip 不能被程式捲動，點到最右邊的分頁時不會把整塊往左推、切掉每行左緣
+    // 分頁列在窄螢幕縮字、縮間距，放大字級時換行，不撐出容器
+    <Tabs data-testid="lens-sections" data-lens={lens} value={section} onValueChange={(x) => setSection(x as LensSection)} className="min-w-0 gap-0 overflow-clip rounded-[10px] border bg-card">
+      <div data-testid="section-tabbar" className="flex min-w-0 items-end justify-between gap-3 border-b px-3 min-[390px]:px-4 sm:px-6">
+        <TabsList variant="line" className="h-auto min-h-11 min-w-0 flex-wrap justify-start gap-x-3 gap-y-0 p-0 min-[390px]:gap-x-5">
           {SECTIONS.map((x) => (
-            <TabsTrigger key={x.id} value={x.id} data-testid="section-tab" data-section={x.id} className="flex-none px-0.5 text-sm data-active:font-semibold">
+            <TabsTrigger key={x.id} value={x.id} data-testid="section-tab" data-section={x.id} className="h-11 flex-none px-0.5 text-xs data-active:font-semibold min-[390px]:text-sm">
               {x.label}
             </TabsTrigger>
           ))}
         </TabsList>
         <span className="hidden pb-3 text-xs text-muted-foreground sm:inline">{LENS_LABEL[lens]}視角</span>
       </div>
-      <TabsContent value="focus" data-testid="section-panel" data-section="focus" className="grid md:grid-cols-3">
+      <TabsContent value="focus" data-testid="section-panel" data-section="focus" className="grid min-w-0 md:grid-cols-3">
         <section data-testid="lens-good" className="min-w-0 px-4 py-3 sm:px-6 md:col-span-2">
           <h3 className="pt-1 text-xs text-muted-foreground">你們合拍的地方</h3>
           <ol>
@@ -193,24 +195,14 @@ export function LensSections({ r, lens, initial = 'focus' }: { r: PairResult; le
           </div>
         </aside>
       </TabsContent>
-      <TabsContent value="friction" data-testid="section-panel" data-section="friction" className="px-4 py-3 sm:px-6">
+      <TabsContent value="friction" data-testid="section-panel" data-section="friction" className="min-w-0 px-4 py-3 sm:px-6">
         <ul>
           {v.frictions.map((b) => (
             <Advice key={b.key} b={b} />
           ))}
         </ul>
-        {v.cautions.length > 0 && (
-          <section data-testid="lens-cautions" className="border-t border-divider py-3.5">
-            <h4 className="text-xs text-muted-foreground">也留意</h4>
-            <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed">
-              {v.cautions.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          </section>
-        )}
       </TabsContent>
-      <TabsContent value="detail" data-testid="section-panel" data-section="detail" className="space-y-6 bg-background p-4 sm:p-6">
+      <TabsContent value="detail" data-testid="section-panel" data-section="detail" className="min-w-0 space-y-6 bg-background p-3 min-[390px]:p-4 sm:p-6">
         <Panel>
           <SectionTitle aside="命理名詞＋白話">{LENS_LABEL[lens]}視角的命理依據</SectionTitle>
           <dl data-testid="lens-basis" className="divide-y divide-divider text-sm leading-relaxed">

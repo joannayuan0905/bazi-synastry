@@ -105,7 +105,7 @@ describe('白話去術語＋名字去「範例・」', () => {
     for (const p of pairs)
       for (const l of LENS_IDS) {
         const v = lensView(p, l)
-        const prose = [v.conclusion, v.focusTip, ...v.cautions, ...v.quick.map((q) => q.text), ...[...v.highlights, v.focus, ...v.frictions].flatMap((b) => [b.answer, b.tip ?? ''])]
+        const prose = [v.conclusion, v.focusTip, ...v.quick.map((q) => q.text), ...[...v.highlights, v.focus, ...v.frictions].flatMap((b) => [b.answer, b.tip ?? ''])]
         for (const t of prose) {
           expect(t, `${l}: ${t}`).not.toMatch(JARGON)
           expect(t).not.toContain('範例・')
