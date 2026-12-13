@@ -159,7 +159,7 @@ export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; i
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-xs text-muted-foreground">※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。</p>
+        <p className="mt-4 text-xs text-muted-foreground">※ 特殊格局（從格、專旺等）需人工判讀，這裡只用扶抑＋簡化調候。</p>
         <p className="mt-1 text-xs text-muted-foreground">※ {STRENGTH_DISCLAIMER}。</p>
       </Fold>
     </Panel>

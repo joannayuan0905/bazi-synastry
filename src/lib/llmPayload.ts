@@ -92,7 +92,7 @@ export function specialPatternHints(c: Chart): string[] {
   const clashes = rels.filter((r) => r.tone === 'tension' && r.label.includes('沖')).length
   const combos = rels.filter((r) => r.tone === 'harmony').length
   if (clashes >= MANY_CLASHES) hints.push(`原局有 ${clashes} 組沖，地支張力高，請結合宮位整體看互動。`)
-  if (combos >= MANY_COMBOS) hints.push(`原局有 ${combos} 組合，請確認化神是否成立，未成立就論合而不化。`)
+  if (combos >= MANY_COMBOS) hints.push(`原局有 ${combos} 組合，請逐組說明合住了誰、牽動哪個宮位，只論「合」。`)
   return hints
 }
 

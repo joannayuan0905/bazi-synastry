@@ -102,8 +102,8 @@ describe('specialPatternHints：疑似特殊格局提示（只提醒、不下結
     expect(hits.length).toBeGreaterThan(0)
     for (const c of hits) expect(specialPatternHints(c).some((h) => h.includes('地支張力高'))).toBe(true)
   })
-  it('原局多合：提醒確認化神是否成立', () => {
-    expect(specialPatternHints(xiaoan.chart).some((h) => h.includes('合而不化'))).toBe(true)
+  it('原局多合：提醒逐組說明牽動的宮位、只論合', () => {
+    expect(specialPatternHints(xiaoan.chart).some((h) => h.includes('只論「合」'))).toBe(true)
   })
   it('一般命盤不硬塞提示；同一張盤結果確定', () => {
     for (const c of randomCharts(40, 3)) expect(specialPatternHints(c)).toEqual(specialPatternHints(c))

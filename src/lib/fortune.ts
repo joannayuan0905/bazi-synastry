@@ -18,7 +18,7 @@ export const FORTUNE_TONE_LABEL: Record<FortuneTone, string> = {
   pressure: '壓力警戒期',
 }
 
-export const FORTUNE_DISCLAIMER = '※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。'
+export const FORTUNE_DISCLAIMER = '※ 特殊格局（從格、專旺等）需人工判讀，這裡只用扶抑＋簡化調候。'
 
 export interface FortuneRelation {
   type: RelationType
