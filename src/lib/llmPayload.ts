@@ -5,7 +5,7 @@
 import { GAN_WUXING, PILLAR_LABEL, currentLiuNianYear, fmtLocal, ZHI_WUXING, type Chart, type DaYunItem, type PillarKey } from './bazi'
 import { singleMonthAdvice } from './explanations'
 import { explainFortune, type FortuneReading } from './fortune'
-import { SINGLE_TONE_LABEL, liuNianGanZhi, md, type GanZhi, type SingleYear } from './liunian'
+import { SINGLE_TONE_LABEL, liuNianGanZhi, liuYueAt, md, type GanZhi, type SingleYear } from './liunian'
 import { lensScore } from './lensView'
 import { LENS_LABEL, type LensId } from './relationshipLens'
 import { TRINES, branchRelations, mergeRelations, stemRelations, type Relation } from './relations'
@@ -140,10 +140,9 @@ export interface ChartData {
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
 
-export function chartData(c: Chart): ChartData {
+/** 不含 luck 的命盤資料（本命篇與雙人共用；不呼叫節氣表，任何年份都安全） */
+function chartCore(c: Chart): Omit<ChartData, 'luck'> {
   const s = analyzeStrength(c)
-  const yun = c.yun
-  const year = yun.currentYear
   const rels = natalRelations(c)
   return {
     gender: c.input.gender === 'male' ? '男' : '女',
@@ -183,9 +182,19 @@ export function chartData(c: Chart): ChartData {
       notes: s.notes,
     },
     specialPatternHints: specialPatternHints(c),
+  }
+}
+
+const startAgeText = (c: Chart) => `${c.yun.startYear} 年 ${c.yun.startMonth} 個月${c.yun.approximate ? '（時辰不明，估算）' : ''}`
+
+export function chartData(c: Chart): ChartData {
+  const yun = c.yun
+  const year = yun.currentYear
+  return {
+    ...chartCore(c),
     luck: {
       direction: yun.forward ? '順行' : '逆行',
-      startAge: `${yun.startYear} 年 ${yun.startMonth} 個月${yun.approximate ? '（時辰不明，估算）' : ''}`,
+      startAge: startAgeText(c),
       daYun: yun.daYun.slice(0, 8).map((d) => `${d.ganZhi}（${d.startAge} 歲起，${d.startYear}–${d.endYear}）`),
       currentDaYun: yun.current ? `${yun.current.ganZhi}（${yun.current.startYear}–${yun.current.endYear}）` : null,
       currentYear: { year, ganZhi: liuNianGanZhi(year).ganZhi },
@@ -220,7 +229,7 @@ export interface NatalBrief {
 }
 
 export function natalBrief(c: Chart): NatalBrief {
-  const d = chartData(c)
+  const d = chartCore(c)
   return {
     gender: d.gender,
     timeKnown: d.timeKnown,
@@ -256,14 +265,13 @@ export type NatalChartData = Omit<ChartData, 'luck'> & {
 export const NATAL_DAYUN_STEPS = 9
 
 export function natalChartData(c: Chart): NatalChartData {
-  const { luck, ...rest } = chartData(c)
   const steps = c.yun.daYun.slice(0, NATAL_DAYUN_STEPS)
   const cur = c.yun.current ? steps.findIndex((d) => d.index === c.yun.current!.index) : -1
   return {
-    ...rest,
+    ...chartCore(c),
     luck: {
-      direction: luck.direction,
-      startAge: luck.startAge,
+      direction: c.yun.forward ? '順行' : '逆行',
+      startAge: startAgeText(c),
       daYun: steps.map((d) => {
         const f = explainFortune(c, d.ganZhi, '大運')
         return {
@@ -358,9 +366,6 @@ export function buildDaYunPayload(p: PersonRef, tags: readonly string[], d: DaYu
 
 export type LiuNianTimeStatus = '過去' | '今年' | '未來'
 
-/** 北京時間「YYYY-MM-DD HH:mm:ss」→ 毫秒 */
-const bjMs = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16), +s.slice(17, 19)) - 8 * 3600000
-
 export interface LiuNianPayload {
   mode: 'single'
   kind: 'liunian'
@@ -394,7 +399,7 @@ export function buildLiuNianPayload(p: PersonRef, tags: readonly string[], d: Da
   const ln = explainFortune(c, sy.gz.ganZhi, '流年')
   const thisYear = currentLiuNianYear(new Date(now))
   const timeStatus: LiuNianTimeStatus = sy.year === thisYear ? '今年' : sy.year < thisYear ? '過去' : '未來'
-  const cur = timeStatus === '今年' ? sy.months.find((m) => bjMs(m.start) <= now && now < bjMs(m.end)) : undefined
+  const cur = timeStatus === '今年' ? liuYueAt(sy.months, now) : undefined
   const hitLine = (h: SingleYear['transit']['hits'][number]) => `${h.text}${h.focus ? `（${h.focus}）` : ''}`
   return {
     mode: 'single',

@@ -10,24 +10,44 @@ import { promptText, type PromptRequest } from '@/lib/prompt'
 import { readingFileName, readingMarkdown, type ReadingExport } from '@/lib/readingExport'
 import type { LensId } from '@/lib/relationshipLens'
 import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
 import { Panel, copyText } from './shared'
 import { SafeMarkdown } from './SafeMarkdown'
 
 const fmtTime = (ms: number) => new Date(ms).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 
-export function CopyProPromptButton({ request, variant = 'outline' }: { request: PromptRequest; variant?: 'default' | 'outline' }) {
+/** 複製按鈕的動作：內容＝promptText(request)，與站內送出的 system＋user 同一份 */
+export async function copyProPrompt(request: PromptRequest, toastLabel?: string) {
+  await copyText(promptText(request))
+  toast.success(toastLabel ? `已複製 ${toastLabel}` : '已複製', { description: '可直接貼進 Claude／ChatGPT／Gemini' })
+}
+
+export function CopyProPromptButton({
+  request,
+  variant = 'outline',
+  label = '一鍵複製專業論命 Prompt',
+  toastLabel,
+  className,
+  disabled,
+}: {
+  request: PromptRequest | null
+  variant?: 'default' | 'outline' | 'ghost'
+  label?: string
+  /** 例如「2026 年流年 Prompt」→ toast「已複製 2026 年流年 Prompt」 */
+  toastLabel?: string
+  className?: string
+  disabled?: boolean
+}) {
   return (
     <Button
       variant={variant}
       data-testid="copy-pro-prompt"
-      className="h-auto min-h-9 max-w-full gap-2 whitespace-normal text-left"
-      onClick={async () => {
-        await copyText(promptText(request))
-        toast.success('已複製', { description: '可直接貼進 Claude／ChatGPT／Gemini' })
-      }}
+      className={cn('h-auto min-h-9 max-w-full gap-2 whitespace-normal text-left', className)}
+      disabled={disabled || !request}
+      onClick={() => request && copyProPrompt(request, toastLabel)}
     >
       <Copy className="size-4" />
-      一鍵複製專業論命 Prompt
+      {label}
     </Button>
   )
 }

@@ -63,8 +63,12 @@ export function Fold({ summary, children, className, testId }: { summary: React.
   )
 }
 
-export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <section className={cn('min-w-0 rounded-[10px] border bg-card p-4 sm:px-5 sm:py-4', className)}>{children}</section>
+export function Panel({ children, className, testId }: { children: React.ReactNode; className?: string; testId?: string }) {
+  return (
+    <section data-testid={testId} className={cn('min-w-0 rounded-[10px] border bg-card p-4 sm:px-5 sm:py-4', className)}>
+      {children}
+    </section>
+  )
 }
 
 /** 天干地支字形：Noto Serif TC 600，字色＝五行墨色；旁邊 faint 小字標五行，作為不靠顏色的備援 */

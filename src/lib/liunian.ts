@@ -202,6 +202,14 @@ export function analyzeSingleYear(p: PersonRef, year: number): SingleYear | null
   return { year, gz, transit, score: transit.score, tone: singleToneOf(transit.score), months }
 }
 
+/** 交節時刻（北京時間字串）→ 毫秒 */
+const jieMs = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16), +s.slice(17, 19)) - 8 * 3600000
+
+/** now（毫秒）落在哪個流月；不在這一年回 undefined */
+export function liuYueAt<T extends LiuYue>(months: T[], now: number): T | undefined {
+  return months.find((m) => jieMs(m.start) <= now && now < jieMs(m.end))
+}
+
 /** 月份簡短日期：03/05 */
 export const md = (ymdhms: string) => `${ymdhms.slice(5, 7)}/${ymdhms.slice(8, 10)}`
 
