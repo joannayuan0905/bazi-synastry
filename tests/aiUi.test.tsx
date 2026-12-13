@@ -68,6 +68,12 @@ describe('單人頁：三區 AI 深解（IA_SPEC §2；以 data-kind 區分）',
   it('時辰不明的人一樣有 AI 卡片', () => {
     expect(renderToStaticMarkup(<SingleView person={refs[2]} />)).toContain(NATAL)
   })
+  it('三區各自恰好一個 copy-pro-prompt（以所在 data-kind 區分），全頁無重複 id', () => {
+    const parts = [h.slice(at(NATAL), at(DAYUN)), h.slice(at(DAYUN), at(LIUNIAN)), h.slice(at(LIUNIAN))]
+    for (const part of parts) expect(part.split('data-testid="copy-pro-prompt"')).toHaveLength(2)
+    const ids = [...h.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
+    expect(new Set(ids).size).toBe(ids.length)
+  })
 })
 
 describe('雙人頁：4 視角 AI 深度合盤', () => {
@@ -88,6 +94,13 @@ describe('AiReadingCard／狀態標籤', () => {
     const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" names={[refs[0].name]} request={singleRequest(refs[0])} scope="s" keyTags={[]} />)
     expect(h).toContain('data-mode="single"')
     expect(h).toContain('data-phase="idle"')
+  })
+  it('雙人頁仍是單一 AiReadingCard：不帶 data-kind，複製鈕文案不變', () => {
+    const h = pairView('partner')
+    expect(h.split('data-testid="ai-reading"')).toHaveLength(2)
+    expect(h).not.toContain('data-kind=')
+    expect(h).toContain('id="ai-title-pair"')
+    expect(h.split('data-testid="copy-pro-prompt"')).toHaveLength(2)
   })
   it('頁首狀態燈：未設定', () => {
     expect(renderToStaticMarkup(<AiStatusLabel />)).toContain('未設定')
@@ -129,6 +142,14 @@ describe('AI 卡片：存檔狀態與複製／下載', () => {
       expect(h).toContain('下載 .md')
     }
     for (const phase of ['idle', 'checking', 'streaming', 'stopped', 'error'] as const) expect(tools({ ...done(), phase })).toBe('')
+    // 截斷的半篇也可複製／下載（IA_SPEC §3.8）
+    expect(tools({ ...done({ saved: false }), phase: 'truncated' })).toContain('data-testid="ai-download-md"')
+  })
+  it('截斷：Status 顯示 ai-truncated 與重新生成，不顯示 ai-meta', () => {
+    const h = status({ ...done({ saved: false }), phase: 'truncated' })
+    expect(h).toMatch(/role="alert"[^>]*data-testid="ai-truncated"/)
+    expect(h).toContain('重新生成')
+    expect(h).not.toContain('data-testid="ai-meta"')
   })
   it('未設定 Key 的卡片沒有複製／下載按鈕', () => {
     const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" names={['小安']} request={singleRequest(refs[0])} scope="s" keyTags={[]} />)
