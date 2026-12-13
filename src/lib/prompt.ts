@@ -3,7 +3,20 @@ import { monthAdvice, personYearText, yearRhythm } from './explanations'
 import { TONE_LABEL, analyzePairYear, liuYueTitle } from './liunian'
 import { ELEMENT_WEIGHT_NOTE, SCORE_DISCLAIMER, STRENGTH_DISCLAIMER, WU_XING } from './rules'
 import { analyzeStrength, strengthSummary } from './strength'
-import { PAIR_ALIAS, SINGLE_ALIAS, aliasPair, buildPairPayload, buildSinglePayload, type SubjectMeta } from './llmPayload'
+import {
+  PAIR_ALIAS,
+  SINGLE_ALIAS,
+  aliasPair,
+  buildDaYunPayload,
+  buildLiuNianPayload,
+  buildNatalPayload,
+  buildPairPayload,
+  buildSinglePayload,
+  type SubjectMeta,
+} from './llmPayload'
+import type { DaYunItem } from './bazi'
+import type { SingleYear } from './liunian'
+import { MIN_OUTPUT_TOKENS } from './rules'
 import type { LensId } from './relationshipLens'
 import type { GroupResult, PairResult, PersonRef } from './synastry'
 
@@ -84,14 +97,24 @@ export function yearBlock(r: PairResult, year: number): string {
 /* ───────────── 子平 × 盲派深度解盤（站內 AI 與一鍵複製共用） ───────────── */
 
 /** 改了模板就要升版，舊快取自動失效 */
-export const PROMPT_VERSION = 'llm-v1'
+export const PROMPT_VERSION = 'llm-v2'
 export const MAX_TOKENS = { single: 1500, pair: 1800 } as const
+
+/** 單人頁三區：本命（含大運總論）／大運／流年 */
+export type ReadingKind = 'natal' | 'dayun' | 'liunian'
 
 export interface PromptRequest {
   mode: 'single' | 'pair'
+  /** 單人三區必填；雙人不填 */
+  kind?: ReadingKind
+  /** 單人三區必填：快取篇別（IA_SPEC §3.6） */
+  slot?: string
   system: string
   user: string
+  /** 保留（雙人沿用 MAX_TOKENS.pair） */
   maxTokens: number
+  /** 單人三區：MIN_OUTPUT_TOKENS[kind]；自訂端點不套用 */
+  minOutputTokens?: number
 }
 
 export const SINGLE_SECTIONS = [
@@ -120,8 +143,10 @@ const METHOD = [
   '',
   '## 方法',
   '- 子平：看月令格局、身強弱與喜用神；盲派：看做功（誰制誰、誰生誰、哪個十神在出力）與宮位象義（年柱早年與家族、月柱父母兄弟與工作環境、日支夫妻宮、時柱子女與晚年）。',
-  '- 每個判斷都要講出依據：哪一柱、哪個十神、哪組刑沖合害。',
+  '- 每個判斷都要有依據（哪一柱、哪個十神、哪組刑沖合害）加上生活場景；不要寫沒有對象與時間的句子，例如「宜守不宜攻」「注意健康」「小心小人」。',
+  '- 每個命理專有名詞在本篇第一次出現時，用括號附一句台灣白話，之後可直接使用。',
   '- 嚴格依據 <chart_data> 提供的四柱與結構資料，禁止自行重排四柱或更改任何干支。',
+  '- 流月干支、交節日期、刑沖合害一律以資料為準，禁止自行推算日期或重排干支。',
   '- chart_data 的 strength 是本工具「自動喜用神（規則推算）」，走扶抑法：請先覆核用神、喜神、忌神；若你判斷屬特殊格局（專旺、從格等）或看法不同，必須明寫「與規則初判不同」與理由。',
   '- specialPatternHints 只是規則偵測的提醒，不是結論，請重點覆核。',
   `- elementShares 的計算權重：${ELEMENT_WEIGHT_NOTE.join('；')}。`,
@@ -140,6 +165,11 @@ const METHOD = [
 
 function formatSpec(sections: readonly string[]): string {
   return ['## 輸出格式', '固定 4 段，依序使用以下二級標題（## 開頭），每段 2–4 個短段落或條列，總長約 900–1200 字：', ...sections.map((t, i) => `${i + 1}. ## ${t}`)].join('\n')
+}
+
+/** 單人三區：吃章數與字數 */
+function chapterSpec(sections: readonly string[], total: string): string {
+  return [`## 輸出格式`, `固定 ${sections.length} 章，依序使用以下二級標題（## 開頭），總長約 ${total} 字：`, ...sections.map((t, i) => `${i + 1}. ## ${t}`)].join('\n')
 }
 
 function metaBlock(subjects: SubjectMeta[]): string {
@@ -203,9 +233,108 @@ export function pairRequest(r: PairResult, lens: LensId, opts: { year?: number; 
   return { mode: 'pair', system, user, maxTokens: MAX_TOKENS.pair }
 }
 
+/* ───────────── 單人三區 Prompt（IA_SPEC §3.5；三份互不重複） ───────────── */
+
+export const NATAL_SECTIONS = ['一句話看懂你', '性格的表與裡', '天生的做功賽道', '最容易卡住的盲點與內耗', '喜用神覆核與特殊格局檢核', '一生大運節奏鳥瞰'] as const
+export const DAYUN_SECTIONS = [
+  '這十年的主題',
+  '大運干支與原局的作用',
+  '該攻還是該守（前五年天干為主／後五年地支為主）',
+  '四個戰場的十年轉折（職場／財富／感情／心態）',
+  '關鍵年份預警（2–4 年）',
+  '給這十年的 3 個佈局建議',
+] as const
+export const LIUNIAN_SECTIONS = [
+  '今年一句話定調（含最該抓住／最該避開）',
+  '流年與你的盤怎麼互動',
+  '工作與轉職',
+  '財運與資源',
+  '感情與婚姻',
+  '家庭與人際',
+  '健康與心態',
+  '十二個月行動節奏',
+  '今年的 3 件優先行動',
+] as const
+
+export const READING_TITLE: Record<ReadingKind, string> = {
+  natal: '# 八字本命深度解讀請求',
+  dayun: '# 八字大運十年深解請求',
+  liunian: '# 八字流年逐月行動手冊請求',
+}
+
+/** 快取篇別（IA_SPEC §3.6） */
+export const natalSlot = () => 'natal'
+export const dayunSlot = (d: Pick<DaYunItem, 'ganZhi' | 'startYear'>) => `dayun:${d.ganZhi}@${d.startYear}`
+export const liunianSlot = (year: number, d: Pick<DaYunItem, 'ganZhi' | 'startYear'>) => `liunian:${year}@${d.ganZhi}${d.startYear}`
+
+function singleUser(subject: SubjectMeta, data: unknown, timeKnown: boolean, ask: string): string {
+  return [metaBlock([subject]), '', dataBlock(data), ...(timeKnown ? [] : ['', noTimeNote(SINGLE_ALIAS)]), '', ask].join('\n')
+}
+
+export function natalRequest(p: PersonRef, tags: readonly string[] = []): PromptRequest {
+  const payload = buildNatalPayload(p, tags)
+  const system = [
+    METHOD,
+    '',
+    '## 任務',
+    `解讀${SINGLE_ALIAS}的本命盤，性格描寫、喜用神覆核與特殊格局檢核都在這一篇。`,
+    '- 第 2 章是性格描寫的主場：寫出外在表現與內在動機的反差，各舉一個上班或家庭的場景。',
+    '- 第 5 章先明寫自己的判斷與規則初判「一致」或「不同」，再說理由；specialPatternHints 每一條都要逐條回應（成立、不成立或需要更多資料）。',
+    '- 第 6 章把 luck.daYun 分成 3–4 個階段，每步大運一兩句；點名 luck.currentStep 目前在哪一段，並用一句話引導讀者去看「大運深解」。currentStep 為 null 表示尚未起運。',
+    '- 本篇不談單一流年與流月，留給其他篇。',
+    '',
+    chapterSpec(NATAL_SECTIONS, '1,800–2,200'),
+  ].join('\n')
+  const user = singleUser(payload.subject, payload.chart, payload.chart.timeKnown, `請依系統指示，用 ${NATAL_SECTIONS.length} 章解讀${SINGLE_ALIAS}的本命盤。`)
+  return { mode: 'single', kind: 'natal', slot: natalSlot(), system, user, maxTokens: MAX_TOKENS.single, minOutputTokens: MIN_OUTPUT_TOKENS.natal }
+}
+
+export function dayunRequest(p: PersonRef, tags: readonly string[], d: DaYunItem): PromptRequest {
+  const payload = buildDaYunPayload(p, tags, d)
+  const system = [
+    METHOD,
+    '',
+    '## 任務',
+    `解讀${SINGLE_ALIAS}的 ${d.ganZhi} 大運（${d.startYear}–${d.endYear}）十年，資料見 <chart_data> 的 target、relationsToNatal、years。`,
+    '- 這一篇是大運的主場；不要描寫性格，也不要逐條檢核特殊格局。',
+    '- 喜用神只引用 natal.favorConclusion；若你認為需要調整，只寫一句「建議回本命深解覆核」，不展開。',
+    '- 流年只在第 5 章點名，每一年最多一行；不談流月。',
+    '- 依 timeStatus 調整語氣：「過去」用回顧語氣（那幾年可能經歷了什麼、留下什麼），「未來」用預備語氣（現在可以先準備什麼），「進行中」兩者兼顧。',
+    '',
+    chapterSpec(DAYUN_SECTIONS, '1,500–1,800'),
+  ].join('\n')
+  const { subject, ...data } = payload
+  const user = singleUser(subject, data, payload.natal.timeKnown, `請依系統指示，用 ${DAYUN_SECTIONS.length} 章解讀${SINGLE_ALIAS}的 ${d.ganZhi} 大運。`)
+  return { mode: 'single', kind: 'dayun', slot: dayunSlot(d), system, user, maxTokens: MAX_TOKENS.single, minOutputTokens: MIN_OUTPUT_TOKENS.dayun }
+}
+
+/** sy 為 null（超出 1901–2099）時不建 Prompt */
+export function liunianRequest(p: PersonRef, tags: readonly string[], d: DaYunItem, sy: SingleYear | null, now: number): PromptRequest | null {
+  if (!sy) return null
+  const payload = buildLiuNianPayload(p, tags, d, sy, now)
+  const system = [
+    METHOD,
+    '',
+    '## 任務',
+    `替${SINGLE_ALIAS}寫 ${sy.year} 年（${sy.gz.ganZhi}）的流年逐月行動手冊，資料見 <chart_data> 的 year、relations、months。`,
+    '- 這一篇是流年與流月的主場；不要描寫性格，也不要逐條檢核特殊格局；大運只用一句話定位。',
+    '- 喜用神只引用 natal.favorConclusion；若你認為需要調整，只寫一句「建議回本命深解覆核」，不展開。',
+    '- 第 3–7 章每章固定四小項：今年的狀況／出手月份／縮手月份／具體做法。',
+    '- 第 8 章先列「最順的 3 個月」「最要小心的 3 個月」，再用 12 列寫「起訖日期｜流月干支｜順風／持平／踩雷｜一句行動」，日期與干支照 months 抄寫；第 3–7 章點名的月份必須與第 8 章一致。',
+    '- 健康章開頭固定寫「以下為作息與壓力管理的提醒，不是醫療診斷」，不得斷病，也不得提及生死或意外。',
+    '- 感情章依 <subject_meta> 的標籤（單身／交往中／已婚）調整；沒有相關標籤時，單身與有伴各寫一小段。',
+    '- timeStatus 為「今年」時，重點放在 currentMonthIndex 之後的月份；「過去」用回顧語氣，「未來」用預備語氣。',
+    '',
+    chapterSpec(LIUNIAN_SECTIONS, '3,000–3,800'),
+  ].join('\n')
+  const { subject, ...data } = payload
+  const user = singleUser(subject, data, payload.natal.timeKnown, `請依系統指示，用 ${LIUNIAN_SECTIONS.length} 章解讀${SINGLE_ALIAS}的 ${sy.year} 年流年。`)
+  return { mode: 'single', kind: 'liunian', slot: liunianSlot(sy.year, d), system, user, maxTokens: MAX_TOKENS.single, minOutputTokens: MIN_OUTPUT_TOKENS.liunian }
+}
+
 /** 一鍵複製：同一份 system＋user，合成一段可直接貼進外部 AI 的文字 */
 export function promptText(req: PromptRequest): string {
-  const title = req.mode === 'single' ? '# 八字命盤深度解讀請求' : '# 八字合盤關係深度分析請求'
+  const title = req.kind ? READING_TITLE[req.kind] : req.mode === 'single' ? '# 八字命盤深度解讀請求' : '# 八字合盤關係深度分析請求'
   return [title, '', req.system, '', '---', '', req.user].join('\n')
 }
 
