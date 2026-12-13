@@ -151,9 +151,10 @@ export function createReadingCache(...given: CacheBackend[]) {
       const hits = (await listAll()).filter((e) => e.scope === scope && e.lens === lens && e.slot === slot)
       return hits.reduce<CachedReading | null>((best, e) => (!best || e.createdAt > best.createdAt ? e : best), null)
     },
-    /** 只接受非空的完整結果；回傳是否真的寫進任一層 */
-    async put(entry: CachedReading): Promise<boolean> {
-      if (!entry.text.trim()) return false
+    /** 只接受非空的完整結果；截斷的半篇一律拒收（雙重防護）。回傳是否真的寫進任一層 */
+    async put(input: CachedReading & { truncated?: boolean }): Promise<boolean> {
+      const { truncated, ...entry } = input
+      if (truncated === true || !entry.text.trim()) return false
       const results = await Promise.allSettled(layers.map((l) => l.put(entry)))
       return results.some((r) => r.status === 'fulfilled')
     },

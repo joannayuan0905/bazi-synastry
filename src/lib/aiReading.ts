@@ -2,7 +2,7 @@
  * AI 解盤卡片的狀態機（不依賴 React，方便單元測試）。
  * - 生成是 module-level 背景任務：每個 cacheKey 一個 job，換對象／換分頁／換視角／卸載都不中止
  * - setTarget／dispose 只把畫面從舊 key 的 job 解除、改讀新 key 自己的狀態，不會串字
- * - 只有完整生成（streamChat resolve）才寫快取，就算當下沒有卡片掛載；停止、錯誤只留在畫面
+ * - 只有完整生成（streamChat resolve 且未截斷）才寫快取，就算當下沒有卡片掛載；停止、錯誤只留在畫面
  * - 快取寫入的真實結果記在 meta.saved，兩層都寫失敗時畫面提示使用者自行保存
  * - 沒有精確 key 的快取時，顯示同 scope＋同視角最新的一筆（換模型／進階設定不隱藏舊解盤）；進行中的 job 永遠優先
  * - 停止鈕與生成鈕同位置：job 開始後 STOP_COOLDOWN_MS 內的停止一律忽略，避免雙擊把剛送出的請求取消
@@ -23,7 +23,7 @@ export interface ReadingTarget {
   request: PromptRequest
 }
 
-export type ReadingPhase = 'idle' | 'checking' | 'streaming' | 'done' | 'stopped' | 'error'
+export type ReadingPhase = 'idle' | 'checking' | 'streaming' | 'done' | 'truncated' | 'stopped' | 'error'
 
 export interface ReadingState {
   phase: ReadingPhase
@@ -57,7 +57,7 @@ interface ActiveJob {
   ctrl: AbortController
   text: string
   startedAt: number
-  status: 'streaming' | 'done' | 'error' | 'aborted'
+  status: 'streaming' | 'done' | 'truncated' | 'error' | 'aborted'
   stopReady: boolean
   cooldown: ReturnType<typeof setTimeout>
   error?: ReadingState['error']
@@ -71,9 +71,9 @@ const jobs = new Map<string, ActiveJob>()
 
 const notify = (job: ActiveJob) => job.subscribers.forEach((l) => l())
 
-/** 停止／錯誤的 job 被畫面讀到後就從 Map 移除，切走再回來改讀快取 */
+/** 停止／錯誤／截斷的 job 被畫面讀到後就從 Map 移除，切走再回來改讀快取 */
 function settle(job: ActiveJob) {
-  if ((job.status === 'error' || job.status === 'aborted') && job.subscribers.size > 0 && jobs.get(job.key) === job) jobs.delete(job.key)
+  if ((job.status === 'error' || job.status === 'aborted' || job.status === 'truncated') && job.subscribers.size > 0 && jobs.get(job.key) === job) jobs.delete(job.key)
 }
 
 function abortJob(job: ActiveJob) {
@@ -131,6 +131,16 @@ function startJob(t: ReadingTarget, cache: ReadingCache, stream: typeof streamCh
     (res) => {
       if (job.status !== 'streaming') return
       clearTimeout(job.cooldown)
+      if (res.truncated) {
+        // 截斷的半篇留在畫面可複製／下載，但一律不寫快取
+        job.status = 'truncated'
+        job.text = res.text
+        job.saved = false
+        job.meta.createdAt = now()
+        notify(job)
+        settle(job)
+        return
+      }
       job.status = 'done'
       job.text = res.text
       job.meta.createdAt = now()
@@ -154,7 +164,7 @@ function startJob(t: ReadingTarget, cache: ReadingCache, stream: typeof streamCh
   return job
 }
 
-const PHASE: Record<ActiveJob['status'], ReadingPhase> = { streaming: 'streaming', done: 'done', error: 'error', aborted: 'stopped' }
+const PHASE: Record<ActiveJob['status'], ReadingPhase> = { streaming: 'streaming', done: 'done', truncated: 'truncated', error: 'error', aborted: 'stopped' }
 
 const fromJob = (job: ActiveJob): ReadingState => ({
   phase: PHASE[job.status],

@@ -270,9 +270,9 @@ describe('streamChat：逐段輸出與結束訊號', () => {
     const { fetchImpl } = mockFetch([sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }, 'message_delta'), sse({ type: 'message_stop' }, 'message_stop')])
     await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'empty', message: ERROR_TEXT.empty, detail: 'finishReason=end_turn' })
   })
-  it('有正文時即使 max_tokens 截斷也照常回傳', async () => {
+  it('有正文時即使 max_tokens 截斷也照常回傳（並標記 truncated，IA_SPEC §3.8）', async () => {
     const { fetchImpl } = mockFetch([anthropicDelta('正文'), sse({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } }, 'message_delta'), sse({ type: 'message_stop' }, 'message_stop')])
-    await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).resolves.toEqual({ text: '正文' })
+    await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).resolves.toEqual({ text: '正文', truncated: true })
   })
   it('串流中途收到服務錯誤事件：拋 provider 並帶原因（遮蔽 Key）', async () => {
     const { fetchImpl } = mockFetch([anthropicDelta('a'), sse({ type: 'error', error: { message: `bad key ${KEY}` } }, 'error')])
@@ -479,5 +479,44 @@ describe('in-flight lock（D-3）', () => {
     expect(g.isCurrent(b.id)).toBe(true)
     g.end(a.id)
     expect(g.isCurrent(b.id)).toBe(true)
+  })
+})
+
+/* ───────────── IA_SPEC §3.7 方案甲：單人三區輸出下限（AC-10、R-6） ───────────── */
+
+describe('max_tokens 下限（方案甲）', () => {
+  const kindReq = (min: number) => ({ ...REQ, minOutputTokens: min })
+  const natal = kindReq(16384)
+  const liunian = kindReq(32768)
+
+  it('使用者設 2048：Anthropic／Gemini／OpenAI／OpenRouter 依 kind 拉到 16,384／32,768', () => {
+    const c = { maxTokens: 2048 }
+    expect(bodyOf(cfg('anthropic', c), natal).max_tokens).toBe(16384)
+    expect(bodyOf(cfg('anthropic', c), liunian).max_tokens).toBe(32768)
+    expect(bodyOf(cfg('anthropic', { ...c, model: 'claude-fable-5-2' }), liunian).max_tokens).toBe(32768)
+    expect(bodyOf(cfg('gemini', c), natal).generationConfig.maxOutputTokens).toBe(16384)
+    expect(bodyOf(cfg('gemini', c), liunian).generationConfig.maxOutputTokens).toBe(32768)
+    expect(bodyOf(cfg('openai', c), natal).max_completion_tokens).toBe(16384)
+    expect(bodyOf(cfg('openai', c), liunian).max_completion_tokens).toBe(32768)
+    expect(bodyOf(cfg('openrouter', c), liunian).max_tokens).toBe(32768)
+  })
+  it('使用者設定高於下限：照使用者設定；上限 128,000', () => {
+    expect(bodyOf(cfg('anthropic', { maxTokens: 65536 }), liunian).max_tokens).toBe(65536)
+    expect(bodyOf(cfg('anthropic', { maxTokens: 128000 }), liunian).max_tokens).toBe(128000)
+    expect(bodyOf(cfg('anthropic', { maxTokens: 2048 }), kindReq(999999)).max_tokens).toBe(128000)
+  })
+  it('自訂端點（custom）不拉高，完全照使用者設定', () => {
+    expect(bodyOf(cfg('custom', { model: 'llama3.1', maxTokens: 2048 }), liunian).max_tokens).toBe(2048)
+  })
+  it('雙人請求（不帶 minOutputTokens）行為不變', () => {
+    expect(bodyOf(cfg('anthropic', { maxTokens: 2048 })).max_tokens).toBe(2048)
+    expect(bodyOf(cfg('openai', { maxTokens: 2048 }), { ...REQ, maxTokens: 1800 }).max_completion_tokens).toBe(2048)
+  })
+  it('沒有使用者設定（舊設定）時也套下限', () => {
+    expect(bodyOf(legacy(cfg('openai')), liunian).max_completion_tokens).toBe(32768)
+    expect(bodyOf(legacy(cfg('openai')), REQ).max_completion_tokens).toBe(1500)
+  })
+  it('測試連線不受下限影響', () => {
+    expect(JSON.parse(buildHttpRequest(cfg('anthropic', { maxTokens: 2048 }), { ...liunian, maxTokens: 16 }, { test: true }).init.body).max_tokens).toBe(16)
   })
 })

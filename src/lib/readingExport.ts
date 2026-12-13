@@ -12,6 +12,8 @@ export interface ReadingExport {
   model: string
   createdAt: number
   text: string
+  /** 輸出被截斷：.md 標題下註明內容不完整 */
+  truncated?: boolean
 }
 
 const TW_OFFSET_MS = 8 * 3600_000
@@ -32,5 +34,5 @@ export function readingFileName(r: Pick<ReadingExport, 'names' | 'lens' | 'creat
 export function readingMarkdown(r: ReadingExport): string {
   const title = r.lens ? `八字合盤：${r.names.join(' × ')}・${LENS_LABEL[r.lens]}視角` : `八字解盤：${r.names[0] ?? ''}`
   const time = twStamp(r.createdAt).slice(0, 16).replace('T', ' ')
-  return [`# ${title}`, '', `- 模型：${PROVIDERS[r.provider].label} ${r.model}`, `- 時間：${time}（台灣時間）`, '', '---', '', r.text.trim(), ''].join('\n')
+  return [`# ${title}`, '', ...(r.truncated ? ['> 本篇輸出被截斷，內容不完整', ''] : []), `- 模型：${PROVIDERS[r.provider].label} ${r.model}`, `- 時間：${time}（台灣時間）`, '', '---', '', r.text.trim(), ''].join('\n')
 }

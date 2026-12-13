@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Copy, Download, KeyRound, RefreshCw, Sparkles, Square, Trash2 } from 'lucide-react'
+import { Copy, Download, KeyRound, RefreshCw, Settings2, Sparkles, Square, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAiConfig, useAiReading, useOpenAiSettings } from '@/lib/aiHooks'
 import type { ReadingState } from '@/lib/aiReading'
@@ -32,7 +32,9 @@ export function CopyProPromptButton({ request, variant = 'outline' }: { request:
   )
 }
 
-export function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
+export const TRUNCATED_TEXT = '輸出達到上限被截斷，內容不完整、未存入快取。請到設定調高輸出上限，或改用較高階模型後重新生成。'
+
+export function Status({ s, onRetry, onSettings, fallbackLabel }: { s: ReadingState; onRetry: () => void; onSettings?: () => void; fallbackLabel?: string }) {
   const meta = s.meta
   if (s.phase === 'checking') return <p className="text-xs text-muted-foreground">讀取本機快取…</p>
   if (s.phase === 'streaming') return <p role="status" className="text-xs text-muted-foreground">生成中・{meta && modelShortName(meta.model)}</p>
@@ -40,7 +42,7 @@ export function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void })
     return (
       <>
         <p data-testid="ai-meta" className="text-xs text-muted-foreground">
-          {meta.fromCache ? '快取結果' : meta.saved ? '已生成並存入本機快取' : meta.saved === false ? '已生成' : '已生成，存入本機快取中…'}・{fmtTime(meta.createdAt)}・{PROVIDERS[meta.provider].label} {meta.model}
+          {meta.fromCache ? `快取結果${fallbackLabel ?? ''}` : meta.saved ? '已生成並存入本機快取' : meta.saved === false ? '已生成' : '已生成，存入本機快取中…'}・{fmtTime(meta.createdAt)}・{PROVIDERS[meta.provider].label} {meta.model}
         </p>
         {meta.saved === false && (
           <p role="alert" data-testid="ai-save-failed" className="mt-1 border-l-2 border-foreground/60 pl-3 text-sm font-medium">
@@ -48,6 +50,24 @@ export function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void })
           </p>
         )}
       </>
+    )
+  if (s.phase === 'truncated')
+    return (
+      <div role="alert" data-testid="ai-truncated" className="space-y-1 border-l-2 border-foreground/60 pl-3 text-sm">
+        <p className="font-medium">{TRUNCATED_TEXT}</p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button size="sm" variant="outline" className="gap-1" onClick={onRetry}>
+            <RefreshCw className="size-3.5" />
+            重新生成
+          </Button>
+          {onSettings && (
+            <Button size="sm" variant="outline" className="gap-1" onClick={onSettings}>
+              <Settings2 className="size-3.5" />
+              開設定
+            </Button>
+          )}
+        </div>
+      </div>
     )
   if (s.phase === 'stopped' || s.phase === 'error')
     return (
@@ -63,10 +83,10 @@ export function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void })
   return null
 }
 
-/** 有完整結果（剛生成或快取載入）時才出現：複製全文、下載 .md */
+/** 有結果（剛生成、快取載入或截斷的半篇）時才出現：複製全文、下載 .md；截斷時 .md 標註不完整 */
 export function ResultTools({ s, names, lens }: { s: ReadingState; names: string[]; lens?: LensId }) {
-  if (s.phase !== 'done' || !s.meta) return null
-  const r: ReadingExport = { names, lens, provider: s.meta.provider, model: s.meta.model, createdAt: s.meta.createdAt, text: s.text }
+  if ((s.phase !== 'done' && s.phase !== 'truncated') || !s.meta) return null
+  const r: ReadingExport = { names, lens, provider: s.meta.provider, model: s.meta.model, createdAt: s.meta.createdAt, text: s.text, truncated: s.phase === 'truncated' }
   const download = () => {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([readingMarkdown(r)], { type: 'text/markdown;charset=utf-8' }))
@@ -188,7 +208,7 @@ export function AiReadingCard({
 
         {ready && (
           <div className="mt-3">
-            <Status s={state} onRetry={generate} />
+            <Status s={state} onRetry={generate} onSettings={openSettings} />
           </div>
         )}
 
