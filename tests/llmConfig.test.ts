@@ -7,6 +7,7 @@ import { computeChart } from '../src/lib/bazi'
 import { buildHttpRequest } from '../src/lib/llmClient'
 import {
   AI_CONFIG_KEY,
+  MAX_TOKENS_MAX,
   MAX_TOKENS_PRESETS,
   PROVIDERS,
   PROVIDER_IDS,
@@ -20,6 +21,7 @@ import {
   normalizeBaseUrl,
   normalizeConfig,
   normalizeMaxTokens,
+  normalizeThinkingEffort,
   saveConfig,
   type AiConfig,
 } from '../src/lib/llmConfig'
@@ -101,7 +103,7 @@ describe('localStorage：獨立 key、驗證、一鍵清除', () => {
     saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET }, ls)
     expect(Object.keys(ls.dump())).toEqual([AI_CONFIG_KEY])
     expect(AI_CONFIG_KEY).toBe('bazi.ai.config.v1')
-    expect(loadConfig(ls)).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', baseUrl: '', apiKey: SECRET, maxTokens: 16384 })
+    expect(loadConfig(ls)).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', baseUrl: '', apiKey: SECRET, maxTokens: 16384, thinkingEffort: 'medium' })
   })
   it('壞資料、未知 provider、型別錯誤一律回預設，不拋例外', () => {
     const ls = createFakeLocalStorage()
@@ -153,22 +155,38 @@ describe('localStorage：獨立 key、驗證、一鍵清除', () => {
 })
 
 describe('輸出上限 maxTokens', () => {
-  it('預設 16384，快速預設 4096／8192／16384／32768', () => {
+  it('預設 16384，快速預設 2048／4096／8192／16384／32768／65536，上限 128000', () => {
     for (const id of PROVIDER_IDS) expect(defaultConfig(id).maxTokens).toBe(16384)
     expect(normalizeConfig({ provider: 'anthropic' }).maxTokens).toBe(16384)
-    expect(MAX_TOKENS_PRESETS).toEqual([4096, 8192, 16384, 32768])
+    expect(MAX_TOKENS_PRESETS).toEqual([2048, 4096, 8192, 16384, 32768, 65536])
+    expect(MAX_TOKENS_MAX).toBe(128000)
+  })
+  it('6 個快速預設都在範圍內，儲存與讀回原值', () => {
+    const ls = createFakeLocalStorage()
+    for (const n of MAX_TOKENS_PRESETS) {
+      expect(normalizeMaxTokens(n)).toBe(n)
+      expect(saveConfig({ ...defaultConfig('anthropic'), maxTokens: n }, ls).maxTokens).toBe(n)
+      expect(JSON.parse(ls.getItem(AI_CONFIG_KEY)!).maxTokens).toBe(n)
+      expect(loadConfig(ls).maxTokens).toBe(n)
+    }
   })
   it('舊存檔沒有 maxTokens 欄位：讀回 16384，其他欄位不變', () => {
     const ls = createFakeLocalStorage()
     ls.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', apiKey: SECRET }))
-    expect(loadConfig(ls)).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', apiKey: SECRET, maxTokens: 16384 })
+    expect(loadConfig(ls)).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', apiKey: SECRET, maxTokens: 16384, thinkingEffort: 'medium' })
   })
-  it('clamp 到 512–65536、非整數取整、非數字回 16384，不拋例外', () => {
+  it('clamp 到 512–128000、非整數取整、非數字回 16384，不拋例外', () => {
     const cases: [unknown, number][] = [
       [100, 512],
       [0, 512],
       [-5, 512],
-      [100000, 65536],
+      [511, 512],
+      [512, 512],
+      [65536, 65536],
+      [100000, 100000],
+      [128000, 128000],
+      [128001, 128000],
+      [999999, 128000],
       [4096.4, 4096],
       [8191.6, 8192],
       ['32768', 32768],
@@ -189,7 +207,7 @@ describe('輸出上限 maxTokens', () => {
   })
   it('localStorage 儲存與讀回；儲存時夾值', () => {
     const ls = createFakeLocalStorage()
-    for (const [v, want] of [[4096, 4096], [32768, 32768], [70000, 65536], [300, 512], [1234.7, 1235]] as const) {
+    for (const [v, want] of [[4096, 4096], [32768, 32768], [65536, 65536], [100000, 100000], [200000, 128000], [300, 512], [1234.7, 1235]] as const) {
       expect(saveConfig({ ...defaultConfig('anthropic'), maxTokens: v }, ls).maxTokens).toBe(want)
       expect(JSON.parse(ls.getItem(AI_CONFIG_KEY)!).maxTokens).toBe(want)
       expect(loadConfig(ls).maxTokens).toBe(want)
@@ -200,16 +218,47 @@ describe('輸出上限 maxTokens', () => {
   it('自訂輸入提示：範圍外、非整數、非數字有繁中提示；合法與空白不提示', () => {
     expect(maxTokensHint('')).toBeNull()
     expect(maxTokensHint('4096')).toBeNull()
-    expect(maxTokensHint('100')).toBe('範圍為 512–65536，儲存時會調整為 512')
-    expect(maxTokensHint('100000')).toBe('範圍為 512–65536，儲存時會調整為 65536')
+    expect(maxTokensHint('100000')).toBeNull()
+    expect(maxTokensHint('128000')).toBeNull()
+    expect(maxTokensHint('100')).toBe('範圍為 512–128000，儲存時會調整為 512')
+    expect(maxTokensHint('200000')).toBe('範圍為 512–128000，儲存時會調整為 128000')
     expect(maxTokensHint('5000.5')).toBe('需為整數，儲存時會取整為 5001')
     expect(maxTokensHint('abc')).toBe('請輸入數字；空白會使用預設 16384')
   })
 })
 
+describe('思考強度 thinkingEffort', () => {
+  it('預設 medium（所有 provider、缺欄位的舊存檔）', () => {
+    for (const id of PROVIDER_IDS) expect(defaultConfig(id).thinkingEffort).toBe('medium')
+    const ls = createFakeLocalStorage()
+    ls.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: SECRET, maxTokens: 8192 }))
+    expect(loadConfig(ls)).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', apiKey: SECRET, maxTokens: 8192, thinkingEffort: 'medium' })
+  })
+  it('只接受 low／medium／high，其他值 fallback medium', () => {
+    for (const v of ['low', 'medium', 'high'] as const) expect(normalizeThinkingEffort(v)).toBe(v)
+    for (const v of [undefined, null, '', 'LOW', 'max', 'xhigh', ' high', 1, {}, ['low']]) {
+      expect(normalizeThinkingEffort(v), String(v)).toBe('medium')
+      expect(normalizeConfig({ provider: 'anthropic', thinkingEffort: v }).thinkingEffort, String(v)).toBe('medium')
+    }
+  })
+  it('localStorage 儲存與讀回（同一個 bazi.ai.config.v1）；非 Anthropic 也保留欄位', () => {
+    const ls = createFakeLocalStorage()
+    for (const e of ['low', 'high', 'medium'] as const) {
+      saveConfig({ ...defaultConfig('anthropic'), thinkingEffort: e }, ls)
+      expect(Object.keys(ls.dump())).toEqual([AI_CONFIG_KEY])
+      expect(JSON.parse(ls.getItem(AI_CONFIG_KEY)!).thinkingEffort).toBe(e)
+      expect(loadConfig(ls).thinkingEffort).toBe(e)
+    }
+    saveConfig({ ...defaultConfig('gemini'), thinkingEffort: 'high' }, ls)
+    expect(loadConfig(ls).thinkingEffort).toBe('high')
+    ls.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'anthropic', thinkingEffort: 'turbo' }))
+    expect(loadConfig(ls).thinkingEffort).toBe('medium')
+  })
+})
+
 describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
   // 本機已存一組 Key：匯出、分享、報告都不能讀到它
-  saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET, maxTokens: 32768 }, createFakeLocalStorage())
+  saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET, maxTokens: 32768, thinkingEffort: 'high' }, createFakeLocalStorage())
   const people = SAMPLE_PEOPLE
   const pair = analyzePair(refs[0], refs[1])
 
@@ -217,7 +266,7 @@ describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
     const json = exportJson(people)
     expect(json).not.toContain(SECRET)
     expect(json).not.toContain(AI_CONFIG_KEY)
-    expect(json).not.toMatch(/maxTokens|32768|apiKey|provider/)
+    expect(json).not.toMatch(/maxTokens|32768|thinkingEffort|apiKey|provider/)
     expect(Object.keys(JSON.parse(json))).toEqual(['app', 'version', 'exportedAt', 'people'])
   })
   it('分享連結、盲測連結、已存報告都不含 Key', () => {
@@ -233,7 +282,7 @@ describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
     ]
     for (const o of outputs) {
       expect(o).not.toContain(SECRET)
-      expect(o).not.toMatch(/maxTokens|32768|apiKey|provider|bazi\.ai/)
+      expect(o).not.toMatch(/maxTokens|32768|thinkingEffort|apiKey|provider|bazi\.ai/)
     }
   })
   it('Prompt（站內呼叫與一鍵複製）永遠不含 Key', () => {

@@ -2,7 +2,7 @@
  * 瀏覽器直連 LLM：fetch + ReadableStream 串流，統一解析 OpenAI 相容（OpenRouter、Ollama）、Gemini、Anthropic 三種 SSE。
  * 只有收到結束訊號（[DONE]／finishReason／message_stop）才算完整；錯誤一律轉成台灣繁中的 LlmError。
  */
-import { PROVIDERS, configIssue, normalizeBaseUrl, normalizeMaxTokens, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
+import { PROVIDERS, configIssue, normalizeBaseUrl, normalizeMaxTokens, normalizeThinkingEffort, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
 
 export interface ChatRequest {
   system: string
@@ -95,7 +95,7 @@ export interface HttpRequest {
 /** 沒有使用者設定時，思考型模型（思考 token 計入輸出上限）解盤至少給這麼多 */
 const THINKING_MIN_TOKENS = 16384
 
-/** Anthropic 5.x（Adaptive Thinking 常駐）：帶 effort medium */
+/** Anthropic 5.x（Adaptive Thinking 常駐）：帶使用者設定的 effort */
 const isAnthropic5 = (model: string) => /^claude-[a-z]+-5(-|$)/.test(model)
 
 const baseOf = (cfg: AiConfig) => (cfg.provider === 'custom' ? normalizeBaseUrl(cfg.baseUrl) ?? '' : PROVIDERS[cfg.provider].baseUrl)
@@ -143,7 +143,7 @@ export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?:
         body: JSON.stringify({
           model: cfg.model,
           max_tokens: outputLimit(cfg, req, true, opts.test),
-          ...(isAnthropic5(cfg.model) && { output_config: { effort: 'medium' } }),
+          ...(isAnthropic5(cfg.model) && { output_config: { effort: normalizeThinkingEffort(cfg.thinkingEffort) } }),
           system: req.system,
           messages: [{ role: 'user', content: req.user }],
           stream: true,

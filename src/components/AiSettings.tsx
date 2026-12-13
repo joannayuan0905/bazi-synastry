@@ -17,6 +17,7 @@ import {
   MAX_TOKENS_PRESETS,
   PROVIDERS,
   PROVIDER_IDS,
+  THINKING_EFFORTS,
   aiConfigStore,
   configIssue,
   defaultConfig,
@@ -25,6 +26,7 @@ import {
   modelShortName,
   type AiConfig,
   type ProviderId,
+  type ThinkingEffort,
 } from '@/lib/llmConfig'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -84,13 +86,53 @@ export function MaxTokensField({ value, onChange }: { value: number; onChange: (
   )
 }
 
-export function AdvancedSettings({ maxTokens, onChange }: { maxTokens: number; onChange: (n: number) => void }) {
+const EFFORT_LABEL: Record<ThinkingEffort, string> = { low: '省費快速', medium: '預設平衡', high: '深度推理' }
+
+/** Anthropic 5.x 思考強度（output_config.effort） */
+export function ThinkingEffortField({ value, onChange }: { value: ThinkingEffort; onChange: (e: ThinkingEffort) => void }) {
+  return (
+    <fieldset className="space-y-2">
+      <legend id="ai-effort-label" className="mb-2 font-medium">思考強度（effort）</legend>
+      <RadioGroup
+        value={value}
+        onValueChange={(v) => onChange(v as ThinkingEffort)}
+        aria-labelledby="ai-effort-label"
+        aria-describedby="ai-effort-help"
+        data-testid="ai-effort"
+        className="gap-1.5"
+      >
+        {THINKING_EFFORTS.map((e) => (
+          <label key={e} className="flex cursor-pointer items-center gap-2 py-1">
+            <RadioGroupItem value={e} data-testid={`effort-${e}`} />
+            <span className="font-medium">{e}</span>
+            <span className="text-xs text-muted-foreground">{EFFORT_LABEL[e]}</span>
+          </label>
+        ))}
+      </RadioGroup>
+      <p id="ai-effort-help" className="text-xs leading-relaxed text-muted-foreground">
+        只套用於 Claude 5.x；越高推理越深，也越耗 token 與時間。
+      </p>
+    </fieldset>
+  )
+}
+
+/** 進階設定內容；思考強度只在 Anthropic 顯示 */
+export function AdvancedFields({ config, onChange }: { config: AiConfig; onChange: (patch: Partial<AiConfig>) => void }) {
+  return (
+    <div className="space-y-5">
+      <MaxTokensField value={config.maxTokens} onChange={(maxTokens) => onChange({ maxTokens })} />
+      {config.provider === 'anthropic' && <ThinkingEffortField value={config.thinkingEffort} onChange={(thinkingEffort) => onChange({ thinkingEffort })} />}
+    </div>
+  )
+}
+
+export function AdvancedSettings(props: { config: AiConfig; onChange: (patch: Partial<AiConfig>) => void }) {
   return (
     <Accordion type="single" collapsible data-testid="ai-advanced">
       <AccordionItem value="advanced" className="border-y">
         <AccordionTrigger className="font-medium">進階設定</AccordionTrigger>
         <AccordionContent>
-          <MaxTokensField value={maxTokens} onChange={onChange} />
+          <AdvancedFields {...props} />
         </AccordionContent>
       </AccordionItem>
     </Accordion>
@@ -110,7 +152,7 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
     setTest({ kind: 'idle' })
     setCleared(false)
   }
-  const pickProvider = (p: ProviderId) => set({ ...(p === saved.provider ? saved : defaultConfig(p)), maxTokens: draft.maxTokens })
+  const pickProvider = (p: ProviderId) => set({ ...(p === saved.provider ? saved : defaultConfig(p)), maxTokens: draft.maxTokens, thinkingEffort: draft.thinkingEffort })
 
   const runTest = async () => {
     setTest({ kind: 'running' })
@@ -189,7 +231,7 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
         )}
       </div>
 
-      <AdvancedSettings maxTokens={draft.maxTokens} onChange={(maxTokens) => set({ maxTokens })} />
+      <AdvancedSettings config={draft} onChange={set} />
 
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">

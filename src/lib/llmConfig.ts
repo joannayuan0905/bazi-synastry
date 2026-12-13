@@ -76,14 +76,23 @@ export interface AiConfig {
   apiKey: string
   /** 解盤請求的輸出上限（思考型模型的思考 token 也計入） */
   maxTokens: number
+  /** Anthropic 5.x 的 output_config.effort；其他 provider 不送 */
+  thinkingEffort: ThinkingEffort
 }
 
 export const MAX_TOKENS_DEFAULT = 16384
 export const MAX_TOKENS_MIN = 512
-export const MAX_TOKENS_MAX = 65536
-export const MAX_TOKENS_PRESETS = [4096, 8192, 16384, 32768] as const
+export const MAX_TOKENS_MAX = 128000
+export const MAX_TOKENS_PRESETS = [2048, 4096, 8192, 16384, 32768, 65536] as const
 
-/** 數字或數字字串取整並夾在 512–65536；其他（缺漏、空白、NaN）回預設 16384 */
+export const THINKING_EFFORTS = ['low', 'medium', 'high'] as const
+export type ThinkingEffort = (typeof THINKING_EFFORTS)[number]
+export const THINKING_EFFORT_DEFAULT: ThinkingEffort = 'medium'
+
+export const normalizeThinkingEffort = (v: unknown): ThinkingEffort =>
+  THINKING_EFFORTS.includes(v as ThinkingEffort) ? (v as ThinkingEffort) : THINKING_EFFORT_DEFAULT
+
+/** 數字或數字字串取整並夾在 512–128000；其他（缺漏、空白、NaN）回預設 16384 */
 export function normalizeMaxTokens(v: unknown): number {
   const n = typeof v === 'string' && v.trim() ? Number(v) : v
   if (typeof n !== 'number' || !Number.isFinite(n)) return MAX_TOKENS_DEFAULT
@@ -109,6 +118,7 @@ export const defaultConfig = (provider: ProviderId = 'gemini'): AiConfig => ({
   baseUrl: provider === 'custom' ? PROVIDERS.custom.baseUrl : '',
   apiKey: '',
   maxTokens: MAX_TOKENS_DEFAULT,
+  thinkingEffort: THINKING_EFFORT_DEFAULT,
 })
 
 /** 已退役（2026-06-15）的 Anthropic 模型，讀取存檔時換成預設 */
@@ -129,6 +139,7 @@ export function normalizeConfig(raw: unknown): AiConfig {
     baseUrl: provider === 'custom' ? clean(r.baseUrl) || base.baseUrl : '',
     apiKey: clean(r.apiKey),
     maxTokens: normalizeMaxTokens(r.maxTokens),
+    thinkingEffort: normalizeThinkingEffort(r.thinkingEffort),
   }
 }
 

@@ -115,8 +115,18 @@ describe('HTTP 請求格式', () => {
       expect(body).not.toHaveProperty('output_config')
     }
   })
-  it('使用者設定的 maxTokens 原值送出（含比 16384 小的值），不被思考下限拉高', () => {
-    for (const maxTokens of [4096, 8192, 32768]) {
+  it('Anthropic 5.x 串流請求帶使用者的 effort（low／medium／high）；非 5.x 不帶 output_config', () => {
+    for (const thinkingEffort of ['low', 'medium', 'high'] as const) {
+      for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']) {
+        expect(bodyOf(cfg('anthropic', { model, thinkingEffort })).output_config).toEqual({ effort: thinkingEffort })
+      }
+      for (const model of ['claude-sonnet-4-6', 'claude-3-5-sonnet-latest']) expect(bodyOf(cfg('anthropic', { model, thinkingEffort }))).not.toHaveProperty('output_config')
+      for (const p of ['gemini', 'openai', 'openrouter', 'custom'] as const) expect(bodyOf(cfg(p, { thinkingEffort }))).not.toHaveProperty('output_config')
+    }
+    expect(bodyOf({ ...cfg('anthropic'), thinkingEffort: 'turbo' } as unknown as AiConfig).output_config).toEqual({ effort: 'medium' })
+  })
+  it('使用者設定的 maxTokens 原值送出（6 個快速預設與 100000，含比 16384 小的值），不被思考下限拉高', () => {
+    for (const maxTokens of [2048, 4096, 8192, 16384, 32768, 65536, 100000]) {
       expect(bodyOf(cfg('anthropic', { maxTokens })).max_tokens).toBe(maxTokens)
       expect(bodyOf(cfg('gemini', { model: 'gemini-2.5-pro', maxTokens })).generationConfig.maxOutputTokens).toBe(maxTokens)
       expect(bodyOf(cfg('gemini', { maxTokens })).generationConfig.maxOutputTokens).toBe(maxTokens)
@@ -125,10 +135,11 @@ describe('HTTP 請求格式', () => {
       expect(bodyOf(cfg('custom', { model: 'llama3.1', maxTokens })).max_tokens).toBe(maxTokens)
     }
   })
-  it('使用者設定不受 prompt 的 maxTokens 影響；超範圍的值送出前夾在 512–65536', () => {
+  it('使用者設定不受 prompt 的 maxTokens 影響；超範圍的值送出前夾在 512–128000', () => {
     expect(bodyOf(cfg('anthropic', { maxTokens: 4096 }), { ...REQ, maxTokens: 20000 }).max_tokens).toBe(4096)
     expect(bodyOf(cfg('anthropic', { maxTokens: 100 })).max_tokens).toBe(512)
-    expect(bodyOf(cfg('openai', { maxTokens: 999999 })).max_completion_tokens).toBe(65536)
+    expect(bodyOf(cfg('openai', { maxTokens: 999999 })).max_completion_tokens).toBe(128000)
+    expect(bodyOf(cfg('anthropic', { maxTokens: 128000 })).max_tokens).toBe(128000)
   })
   it('沒有使用者設定（舊流程）：思考模型 fallback 16384，其他模型沿用 request 上限', () => {
     expect(bodyOf(legacy(cfg('anthropic'))).max_tokens).toBe(16384)
@@ -413,8 +424,15 @@ describe('測試連線', () => {
       expect(body.output_config).toEqual({ effort: 'medium' })
     }
   })
+  it('5.x 測試連線帶使用者 effort，max_tokens 仍是 16', async () => {
+    for (const thinkingEffort of ['low', 'high'] as const) {
+      const { fetchImpl, calls } = mockFetch([])
+      await testConnection(cfg('anthropic', { thinkingEffort, maxTokens: 65536 }), { fetchImpl })
+      expect(JSON.parse(calls[0].init.body)).toMatchObject({ max_tokens: 16, output_config: { effort: thinkingEffort } })
+    }
+  })
   it('不受使用者 maxTokens 影響：Anthropic 16、Gemini 8', async () => {
-    for (const maxTokens of [4096, 32768]) {
+    for (const maxTokens of [2048, 32768, 128000]) {
       const a = mockFetch([])
       await testConnection(cfg('anthropic', { maxTokens }), { fetchImpl: a.fetchImpl })
       expect(JSON.parse(a.calls[0].init.body).max_tokens).toBe(16)
