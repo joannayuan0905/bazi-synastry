@@ -243,15 +243,15 @@ describe('單人三區 Payload（§3.2）', () => {
   it('PROMPT_VERSION 升為 llm-v2', () => {
     expect(PROMPT_VERSION).toBe('llm-v2')
   })
-  it('本命：不帶 currentYear／currentDaYun，大運 9 步含十神、喜忌、與原局關係，currentStep 1 起算', () => {
+  it('本命：不帶 currentYear／currentDaYun／currentStep，大運 9 步含十神、喜忌、與原局關係', () => {
     const d = natalChartData(xiaoan.chart)
     expect(JSON.stringify(d)).not.toContain('currentYear')
     expect(JSON.stringify(d)).not.toContain('currentDaYun')
     expect(d.luck.daYun).toHaveLength(9)
     expect(d.luck.daYun[0]).toHaveProperty('ganTenGod')
     expect(d.luck.daYun[0].favor).toHaveProperty('gan')
-    const idx = xiaoan.chart.yun.daYun.findIndex((x) => x.index === xiaoan.chart.yun.current!.index)
-    expect(d.luck.currentStep).toBe(idx + 1)
+    expect(JSON.stringify(d)).not.toContain('currentStep')
+    expect(Object.keys(d.luck)).toEqual(['direction', 'startAge', 'daYun'])
     expect(d.specialPatternHints).toEqual(specialPatternHints(xiaoan.chart))
     expect(buildNatalPayload(xiaoan).chart).toEqual(d)
   })

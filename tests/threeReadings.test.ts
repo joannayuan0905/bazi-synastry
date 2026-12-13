@@ -1,7 +1,8 @@
 /**
  * IA_SPEC §3.6、§6：單人三區（本命／大運／流年）共用背景 job 與快取。
  * H-1 三區並行各寫一筆；R-1 切大運再切回接上同一個 job、不串字；R-2 切走仍完成並寫快取；
- * R-5 清除這篇只清當篇；D-9 跨年本命 scope 不變；R-4 換模型以 slot 回退舊篇。
+ * R-5 清除這篇只清當篇；D-9 跨年本命 scope 不變；R-4 換模型以 slot 回退舊篇；
+ * v1.1 選項 b：本命篇只跟命盤綁定，換大運步 key 不變、精確命中快取、0 次 fetch。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computeChart, type BirthInput } from '../src/lib/bazi'
@@ -10,6 +11,7 @@ import { LlmError, type StreamOptions, type StreamResult } from '../src/lib/llmC
 import { chartFingerprint, createReadingCache, memoryBackend, natalFingerprint, readingKey, readingScope, singleScope } from '../src/lib/llmCache'
 import { defaultConfig, type AiConfig } from '../src/lib/llmConfig'
 import { analyzeSingleYear } from '../src/lib/liunian'
+import { defaultSelection, reduceYun } from '../src/lib/yunSelection'
 import { dayunRequest, liunianRequest, natalRequest, type PromptRequest } from '../src/lib/prompt'
 import type { PersonRef } from '../src/lib/synastry'
 
@@ -228,19 +230,87 @@ describe('R-5：在大運按「清除這篇解盤」', () => {
 })
 
 describe('D-9：跨年／立春前後本命快取不失效', () => {
-  it('同一張盤、不同 currentYear（含換大運）→ natalFingerprint 相同；本命 Prompt 只在換大運時改變', () => {
+  it('同一張盤、不同 currentYear（含換大運）→ natalFingerprint 相同；本命 Prompt 也相同', () => {
     const y2025 = at('2025-12-31T15:00:00Z')
     const y2026 = at('2026-02-05T00:00:00Z')
-    const y2031 = at('2031-06-01')
+    const y2036 = at('2036-06-01')
     expect(y2025.chart.yun.currentYear).not.toBe(y2026.chart.yun.currentYear)
     expect(natalFingerprint(y2025.chart)).toBe(natalFingerprint(y2026.chart))
-    expect(natalFingerprint(y2025.chart)).toBe(natalFingerprint(y2031.chart))
+    expect(natalFingerprint(y2025.chart)).toBe(natalFingerprint(y2036.chart))
     expect(singleScope(y2025.chart)).toBe(singleScope(y2026.chart))
     expect(natalRequest(y2025).user).toBe(natalRequest(y2026).user)
+    expect(y2036.chart.yun.current?.index).not.toBe(y2025.chart.yun.current?.index)
+    expect(natalRequest(y2036)).toEqual(natalRequest(y2025))
     // 雙人指紋照舊含當年流年
     expect(chartFingerprint([y2025.chart])).not.toBe(chartFingerprint([y2026.chart]))
   })
   it('生辰改了才換指紋', () => {
     expect(natalFingerprint(at('2026-06-01', { time: '10:30' }).chart)).not.toBe(natalFingerprint(p.chart))
+  })
+})
+
+describe('IA_SPEC 附錄 v1.1 選項 b：本命篇與目前／選中的大運步脫鉤', () => {
+  const steps = p.chart.yun.daYun.slice(0, 9)
+  /** 模擬 YunPanel：從預設選取逐步切到每一步大運 */
+  const selections = () => {
+    let sel = defaultSelection(p.chart.yun)
+    return steps.map((d) => (sel = reduceYun(p.chart.yun, sel, { type: 'selectDaYun', index: d.index })))
+  }
+  /** 目前大運落在不同步的同一張盤（排盤當下時間不同） */
+  const otherNows = [at('2003-06-01'), at('2016-06-01'), at('2036-06-01'), at('2046-06-01')]
+
+  it('同一命盤切換不同大運步：本命 readingKey 不變；目前大運不同的同盤也相同', () => {
+    const key = toTarget(natalRequest(p)).key
+    const sels = selections()
+    expect(new Set(sels.map((s) => s.daYunIndex)).size).toBe(steps.length)
+    for (const _ of sels) expect(toTarget(natalRequest(p)).key).toBe(key)
+    expect(new Set(otherNows.map((x) => x.chart.yun.current?.index)).size).toBe(otherNows.length)
+    for (const x of otherNows) {
+      expect(singleScope(x.chart)).toBe(scope)
+      expect(toTarget(natalRequest(x)).key).toBe(key)
+    }
+  })
+
+  it('本命 Prompt 不含目前大運步的資料', () => {
+    const r = natalRequest(p)
+    const text = `${r.system}\n${r.user}`
+    expect(text).not.toMatch(/currentStep|currentDaYun|currentYear|目前大運/)
+    expect(r.system).toContain('不要指出「目前」走到哪一步')
+    for (const x of otherNows) expect(natalRequest(x)).toEqual(r)
+    // 對照：大運篇確實依選中步變動，屬 B 的主場
+    expect(new Set(steps.map((d) => dayunRequest(p, [], d).user)).size).toBe(steps.length)
+  })
+
+  it('已有本命快取：切換大運步後本命精確命中、0 次 fetch、不走退回路徑', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    try {
+      const cache = createReadingCache(memoryBackend())
+      const natal = toTarget(natalRequest(p))
+      await cache.put({ key: natal.key, scope, slot: 'natal', text: '本命全文', provider: cfg.provider, model: cfg.model, createdAt: 1 })
+      // 同篇另有較新的舊模型結果：精確命中時不得改顯示它
+      await cache.put({ key: 'natal-old-model', scope, slot: 'natal', text: '舊模型本命', provider: 'anthropic', model: 'claude-sonnet-5-5', createdAt: 2 })
+      const persons = [p, ...otherNows]
+      for (const [i, d] of steps.entries()) {
+        const dayun = createReadingController({ cache })
+        dayun.setTarget(toTarget(dayunRequest(p, [], d)))
+        // 換步後重新掛載本命區（最嚴格情境）：用當下的人物重建本命 target
+        const v = createReadingController({ cache })
+        const t = toTarget(natalRequest(persons[i % persons.length]))
+        expect(t.key).toBe(natal.key)
+        v.setTarget(t)
+        await flush()
+        await flush()
+        const st = v.getState()
+        expect(st).toMatchObject({ phase: 'done', text: '本命全文', meta: { fromCache: true, model: cfg.model } })
+        expect(st.meta?.fallback).toBeUndefined()
+        expect(dayun.getState().phase).toBe('idle')
+        v.dispose()
+        dayun.dispose()
+      }
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -280,7 +280,7 @@ export function natalRequest(p: PersonRef, tags: readonly string[] = []): Prompt
     `解讀${SINGLE_ALIAS}的本命盤，性格描寫、喜用神覆核與特殊格局檢核都在這一篇。`,
     '- 第 2 章是性格描寫的主場：寫出外在表現與內在動機的反差，各舉一個上班或家庭的場景。',
     '- 第 5 章先明寫自己的判斷與規則初判「一致」或「不同」，再說理由；specialPatternHints 每一條都要逐條回應（成立、不成立或需要更多資料）。',
-    '- 第 6 章把 luck.daYun 分成 3–4 個階段，每步大運一兩句；點名 luck.currentStep 目前在哪一段，並用一句話引導讀者去看「大運深解」。currentStep 為 null 表示尚未起運。',
+    '- 第 6 章是一生大運的節奏鳥瞰：把 luck.daYun 分成 3–4 個階段，每步大運一兩句，講各階段的起伏與轉折；不要指出「目前」走到哪一步，也不要深入解讀單一步大運，結尾用一句話引導讀者在大運區選一步看「大運深解」。',
     '- 本篇不談單一流年與流月，留給其他篇。',
     '',
     chapterSpec(NATAL_SECTIONS, '1,800–2,200'),

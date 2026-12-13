@@ -257,16 +257,18 @@ export interface NatalDaYun {
   relations: string[]
 }
 
-/** 本命篇的命盤資料：同 ChartData，但 luck 不帶當年流年（跨年不讓本命快取失效） */
+/**
+ * 本命篇的命盤資料：同 ChartData，但 luck 只有一生各步大運，不帶當年流年、也不帶目前／選中的大運步
+ * （IA_SPEC 附錄 v1.1 選項 b：本命篇只跟命盤綁定，跨年、換大運都不改 Prompt）
+ */
 export type NatalChartData = Omit<ChartData, 'luck'> & {
-  luck: { direction: '順行' | '逆行'; startAge: string; daYun: NatalDaYun[]; currentStep: number | null }
+  luck: { direction: '順行' | '逆行'; startAge: string; daYun: NatalDaYun[] }
 }
 
 export const NATAL_DAYUN_STEPS = 9
 
 export function natalChartData(c: Chart): NatalChartData {
   const steps = c.yun.daYun.slice(0, NATAL_DAYUN_STEPS)
-  const cur = c.yun.current ? steps.findIndex((d) => d.index === c.yun.current!.index) : -1
   return {
     ...chartCore(c),
     luck: {
@@ -285,7 +287,6 @@ export function natalChartData(c: Chart): NatalChartData {
           relations: relationLines(f),
         }
       }),
-      currentStep: cur >= 0 ? cur + 1 : null,
     },
   }
 }

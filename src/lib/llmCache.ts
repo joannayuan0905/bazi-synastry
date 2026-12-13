@@ -53,6 +53,7 @@ export const chartFingerprint = (charts: Chart[]) => stableHash(JSON.stringify(c
 /**
  * 單人本命指紋：只看本命資料，不含當年流年與目前大運（跨年、換大運都不讓三區快取失效）。
  * 雙人 chartFingerprint 不動。
+ * 序列化時保留 `currentStep: null`：與 v1.1 前的指紋值相同，既有三區快取的 scope 不變。
  */
 export function natalFingerprint(c: Chart): string {
   const d = natalChartData(c)
