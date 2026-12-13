@@ -6,7 +6,7 @@
 import { Solar } from 'lunar-typescript'
 import { GAN_WUXING, PILLAR_LABEL, ZHI_WUXING, tenGod, type Chart, type PillarKey } from './bazi'
 import { branchRelations, mergeRelations, stemRelations, type Relation } from './relations'
-import { TRANSIT_TONE, TRANSIT_WEIGHTS as TW, YEAR_RANGE, type WuXing } from './rules'
+import { SINGLE_MONTH_TONE, TRANSIT_TONE, TRANSIT_WEIGHTS as TW, YEAR_RANGE, type WuXing } from './rules'
 import { HIDDEN, analyzeStrength, type FavorRole } from './strength'
 import type { PersonRef } from './synastry'
 import { proseName } from './utils'
@@ -164,6 +164,42 @@ export function analyzePairYear(a: PersonRef, b: PersonRef, year: number): PairY
   })
   const score = sum([ta.score, tb.score])
   return { year, gz, a: ta, b: tb, score, tone: toneOf(score), months }
+}
+
+/* ───────────── 單人 × 流年／流月（IA_SPEC §3.3；只組合既有函式，不改計分） ───────────── */
+
+/** 節氣表支援範圍內（1901–2099）才回 true；不拋例外 */
+export const inYearRange = (y: number) => Number.isInteger(y) && y >= YEAR_RANGE.min && y <= YEAR_RANGE.max
+
+export interface SingleMonth extends LiuYue {
+  transit: PersonTransit
+  score: number
+  tone: Tone
+}
+
+export interface SingleYear {
+  year: number
+  gz: GanZhi
+  transit: PersonTransit
+  score: number
+  tone: Tone
+  months: SingleMonth[]
+}
+
+export const singleToneOf = (score: number): Tone =>
+  score >= SINGLE_MONTH_TONE.harmony ? 'harmony' : score <= SINGLE_MONTH_TONE.tension ? 'tension' : 'steady'
+export const SINGLE_TONE_LABEL: Record<Tone, string> = { harmony: '順', steady: '平', tension: '壓' }
+
+/** 單人流年＋12 流月；超出 YEAR_RANGE 回 null，不呼叫節氣表、不拋例外 */
+export function analyzeSingleYear(p: PersonRef, year: number): SingleYear | null {
+  if (!inYearRange(year)) return null
+  const gz = liuNianGanZhi(year)
+  const transit = personTransit(p, gz, '流年')
+  const months = liuYueList(year).map((m) => {
+    const t = personTransit(p, m, '流月')
+    return { ...m, transit: t, score: t.score, tone: singleToneOf(t.score) }
+  })
+  return { year, gz, transit, score: transit.score, tone: singleToneOf(transit.score), months }
 }
 
 /** 月份簡短日期：03/05 */

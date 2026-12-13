@@ -11,7 +11,7 @@ import { computeChart, type Chart } from '../src/lib/bazi'
 import * as explanations from '../src/lib/explanations'
 import * as favorGuide from '../src/lib/favorGuide'
 import * as elementTraitCopy from '../src/lib/elementTraitCopy'
-import { DOMAIN_KEYS, explainFortune } from '../src/lib/fortune'
+import { DOMAIN_KEYS, MONEY, MONEY_TONE, explainFortune } from '../src/lib/fortune'
 import { analyzeStrength } from '../src/lib/strength'
 import * as lensCopy from '../src/lib/lensCopy'
 import * as personalityCopy from '../src/lib/personalityCopy'
@@ -164,7 +164,7 @@ describe('v1.2 五條文案規則（AC-03～AC-05）', () => {
       for (const gz of JIAZI)
         for (const kind of ['大運', '流年'] as const) {
           const f = explainFortune(c, gz, kind)
-          for (const t of [f.headline, ...DOMAIN_KEYS.map((k) => f.domains[k])]) {
+          for (const t of [f.headline, ...DOMAIN_KEYS.map((k) => f.domains[k]), f.money]) {
             expect(t, t).not.toMatch(ABSOLUTE)
             expect(t, t).not.toMatch(JARGON)
             expect(t, t).not.toMatch(HEALING)
@@ -172,6 +172,18 @@ describe('v1.2 五條文案規則（AC-03～AC-05）', () => {
             if (kind === '流年') expect(t, t).not.toMatch(/今年|明年/)
           }
         }
+  })
+
+  it('財運資源字典（MONEY、MONEY_TONE）：零絕對斷言、零術語、零空泛療癒句、零命理原詞，流年不寫「今年」', () => {
+    const all = [...Object.values(MONEY), ...Object.values(MONEY_TONE.大運), ...Object.values(MONEY_TONE.流年)]
+    expect(all).toHaveLength(16)
+    for (const t of all) {
+      expect(t, t).not.toMatch(ABSOLUTE)
+      expect(t, t).not.toMatch(JARGON)
+      expect(t, t).not.toMatch(HEALING)
+      expect(t, t).not.toMatch(RAW)
+    }
+    for (const t of Object.values(MONEY_TONE.流年)) expect(t, t).not.toMatch(/今年|明年/)
   })
 
   it('流年：人際與感情面向都寫出具體對象＋具體做法，或誠實寫明看不出特定對象', () => {

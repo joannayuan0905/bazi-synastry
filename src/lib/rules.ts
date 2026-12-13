@@ -213,6 +213,15 @@ export const TRANSIT_WEIGHTS = {
 /** 兩人合計 ≥ harmony 為「和諧月」，≤ tension 為「緊張月」 */
 export const TRANSIT_TONE = { harmony: 2, tension: -3 } as const
 
+/**
+ * 單人流月調性門檻（IA_SPEC §0.3 P-7 初值）：單人分數約為雙人加總的一半。
+ * ≥ harmony 為「順」，≤ tension 為「壓」，其間為「平」。調整前須回報 PM。
+ */
+export const SINGLE_MONTH_TONE = { harmony: 1, tension: -1.5 } as const
+
+/** 單人三區 AI 深解的輸出 token 下限（IA_SPEC §0.3 P-1 方案甲；自訂端點不套用） */
+export const MIN_OUTPUT_TOKENS = { natal: 16384, dayun: 16384, liunian: 32768 } as const
+
 /** 流年選擇器 */
 export const LIUNIAN_DEFAULT_YEAR = 2026
 export const LIUNIAN_QUICK_YEARS = [2026, 2027, 2028]
