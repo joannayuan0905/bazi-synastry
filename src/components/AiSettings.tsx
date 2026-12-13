@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAiConfig, useIsDesktop } from '@/lib/aiHooks'
+import { MIN_OUTPUT_TOKENS } from '@/lib/rules'
 import { testConnection, LlmError } from '@/lib/llmClient'
 import {
   MAX_TOKENS_DEFAULT,
@@ -81,6 +82,9 @@ export function MaxTokensField({ value, onChange }: { value: number; onChange: (
       {hint && <p role="status" className="text-xs">{hint}</p>}
       <p id="ai-max-tokens-help" className="text-xs leading-relaxed text-muted-foreground">
         思考型模型（如 Claude 5.x、Gemini 2.5 Pro）會把思考也算進上限，設太小可能沒有正文；預設 {MAX_TOKENS_DEFAULT}。
+      </p>
+      <p data-testid="ai-min-tokens-note" className="text-xs leading-relaxed text-muted-foreground">
+        單人深解會自動提高到至少：本命／大運 {MIN_OUTPUT_TOKENS.natal.toLocaleString('en-US')}、流年 {MIN_OUTPUT_TOKENS.liunian.toLocaleString('en-US')}（自訂端點除外）
       </p>
     </div>
   )

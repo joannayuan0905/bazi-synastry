@@ -7,6 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AiReadingSlotView, DaYunResult, LiuNianResult, NatalResult, copyMainLabel, generateLabel, summaryLine, type AiReadingSlotViewProps } from '../src/components/AiReadingSlot'
 import { copyProPrompt } from '../src/components/AiReadingCard'
 import { LiuYueStrip } from '../src/components/LiuYueStrip'
+import { MaxTokensField } from '../src/components/AiSettings'
+import { SingleView } from '../src/components/SingleView'
+import { specialPatternHints } from '../src/lib/llmPayload'
+import { randomCharts } from './calibration'
 import { computeChart } from '../src/lib/bazi'
 import type { ReadingState } from '../src/lib/aiReading'
 import { analyzeSingleYear } from '../src/lib/liunian'
@@ -259,5 +263,89 @@ describe('型別：PromptRequest 帶 kind 與 slot', () => {
       expect(r.kind).toBe(k)
       expect(r.slot).toBe(BASE[k].slot)
     }
+  })
+})
+
+/* ───────────── 整頁（SingleView） ───────────── */
+
+describe('單人頁整頁：三區、data-testid 清單（§2.6、AC-02、AC-05）', () => {
+  const h = renderToStaticMarkup(<SingleView person={p} now={NOW} />)
+  const sections = [...h.matchAll(/data-testid="ai-reading" data-kind="(\w+)"/g)].map((m) => m[1])
+
+  it('恰好 3 個 ai-reading，kind 依序 natal／dayun／liunian；標題 id 不重複', () => {
+    expect(sections).toEqual(['natal', 'dayun', 'liunian'])
+    const ids = [...h.matchAll(/id="(ai-title-\w+)"/g)].map((m) => m[1])
+    expect(ids).toEqual(['ai-title-natal', 'ai-title-dayun', 'ai-title-liunian'])
+  })
+  it('未設定 Key：ai-setup 全頁恰好 1 個（在本命區）；Tier 3／4 各一個 ai-setup-link；3 顆 copy-pro-prompt 各在自己的區', () => {
+    expect(count(h, 'ai-setup')).toBe(1)
+    expect(count(h, 'ai-setup-link')).toBe(2)
+    expect(count(h, 'copy-pro-prompt')).toBe(3)
+    expect(count(h, 'ai-long-hint')).toBe(3)
+    const natal = h.slice(h.indexOf('data-kind="natal"'), h.indexOf('data-kind="dayun"'))
+    expect(count(natal, 'ai-setup')).toBe(1)
+    expect(natal).toContain('複製本命 Prompt')
+    expect(h.slice(h.indexOf('data-kind="dayun"'), h.indexOf('data-kind="liunian"'))).toContain(`複製 ${dy.ganZhi}大運 Prompt`)
+    expect(h.slice(h.indexOf('data-kind="liunian"'))).toContain('複製 2026 年流年 Prompt')
+  })
+  it('Tier 錨點、膠囊、喜用神橫條、規則速覽、流月條、跳轉列都在；預設沒有回到目前鈕、沒有截斷提示', () => {
+    for (const id of ['tier-natal', 'tier-dayun', 'tier-liunian', 'favor-bar', 'pill-current-dayun', 'pill-current-year', 'liuyue-strip', 'liuyue-table', 'scene-fold', 'personality-fold', 'jump-bar', 'jump-natal', 'jump-dayun', 'jump-liunian'])
+      expect(count(h, id), id).toBe(1)
+    for (const id of ['tier-natal', 'tier-dayun', 'tier-liunian']) expect(h).toContain(`id="${id}"`)
+    expect(count(h, 'rule-glance')).toBe(2)
+    expect(count(h, 'back-to-current')).toBe(0)
+    expect(count(h, 'back-to-current-dayun')).toBe(0)
+    expect(count(h, 'ai-truncated')).toBe(0)
+    expect(count(h, 'liuyue-unsupported')).toBe(0)
+    for (const id of ['work', 'money', 'love', 'people', 'health']) expect(h.split(`data-domain="${id}"`)).toHaveLength(3)
+  })
+  it('AC-01：十神／藏干／納音全開，不包在任何 <details> 內；單人頁無 YearPicker', () => {
+    const pillars = h.slice(h.indexOf('>四柱<'), h.indexOf('>五行分布<'))
+    expect(pillars).toContain('data-testid="hidden-stems"')
+    expect(pillars).not.toContain('<details')
+    expect(h).not.toContain('year-quick-')
+  })
+  it('四柱卡標題旁一句白話身分（你是○○：…）', () => {
+    expect(h).toMatch(/你是[甲乙丙丁戊己庚辛壬癸][木火土金水]：像/)
+  })
+})
+
+describe('ai-model-hint（AC-07）：流年固定顯示；本命只在有特殊格局提示時', () => {
+  const charts = randomCharts(60, 4)
+  const withHint = charts.find((c) => specialPatternHints(c).length > 0)!
+  const without = charts.find((c) => specialPatternHints(c).length === 0)!
+  const page = (chart: typeof withHint) => renderToStaticMarkup(<SingleView person={{ id: 'x', name: '測試', chart }} now={NOW} />)
+  it('有提示：本命＋流年各 1；無提示：只有流年 1', () => {
+    const a = page(withHint)
+    expect(count(a, 'ai-model-hint')).toBe(2)
+    expect(count(a.slice(a.indexOf('data-kind="natal"'), a.indexOf('data-kind="dayun"')), 'ai-model-hint')).toBe(1)
+    const b = page(without)
+    expect(count(b, 'ai-model-hint')).toBe(1)
+    expect(count(b.slice(b.indexOf('data-kind="liunian"')), 'ai-model-hint')).toBe(1)
+    expect(a).toContain('Claude Fable 5.2')
+    expect(a).not.toMatch(/\$\d|美元|元\/|最貴/)
+  })
+})
+
+describe('D-1：選到 2100 年以後的流年，整頁不白屏', () => {
+  it('2025 年出生、今天是 2101 年：顯示 liuyue-unsupported、不渲染流月條、流年複製鈕 disabled、規則速覽照常', () => {
+    const chart = computeChart({ ...toBirthInput(SAMPLE_PEOPLE[0]), date: '2025-03-01' }, new Date('2101-06-01'))
+    expect(chart.yun.currentYear).toBe(2101)
+    let h = ''
+    expect(() => (h = renderToStaticMarkup(<SingleView person={{ id: 'late', name: '晚生', chart }} now={Date.UTC(2101, 5, 1)} />))).not.toThrow()
+    expect(count(h, 'liuyue-unsupported')).toBe(1)
+    expect(h).toContain('這一年超出節氣表支援範圍（1901–2099），流月與流年深解暫不提供；大運與流年規則速覽仍可參考。')
+    expect(count(h, 'liuyue-strip')).toBe(0)
+    const ln = h.slice(h.indexOf('data-kind="liunian"'))
+    expect(tagOf(ln, 'copy-pro-prompt')).toMatch(/disabled=""/)
+    expect(count(ln, 'ai-unavailable')).toBe(1)
+    expect(count(h, 'rule-glance')).toBe(2)
+  })
+})
+
+describe('AI 設定：輸出上限欄下方的下限說明（§3.7）', () => {
+  it('寫明本命／大運 16,384、流年 32,768、自訂端點除外', () => {
+    const h = renderToStaticMarkup(<MaxTokensField value={2048} onChange={noop} />)
+    expect(h).toContain('單人深解會自動提高到至少：本命／大運 16,384、流年 32,768（自訂端點除外）')
   })
 })
