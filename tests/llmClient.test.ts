@@ -22,6 +22,9 @@ import { PROVIDERS, defaultConfig, type AiConfig, type ProviderId } from '../src
 const KEY = 'sk-test-secret-999'
 const cfg = (provider: ProviderId, over: Partial<AiConfig> = {}): AiConfig => ({ ...defaultConfig(provider), apiKey: KEY, ...over })
 const REQ = { system: 'SYS', user: 'USER', maxTokens: 1500 }
+/** 舊流程：設定裡沒有使用者的 maxTokens */
+const legacy = (c: AiConfig) => ({ ...c, maxTokens: undefined }) as unknown as AiConfig
+const bodyOf = (c: AiConfig, req = REQ) => JSON.parse(buildHttpRequest(c, req).init.body)
 
 const enc = new TextEncoder()
 type Init = RequestInit & { headers: Record<string, string>; body: string; signal: AbortSignal }
@@ -69,7 +72,7 @@ afterEach(() => {
 
 describe('HTTP 請求格式', () => {
   it('Gemini：streamGenerateContent?alt=sse、x-goog-api-key、maxOutputTokens', () => {
-    const { url, init } = buildHttpRequest(cfg('gemini'), REQ)
+    const { url, init } = buildHttpRequest(cfg('gemini', { maxTokens: 1500 }), REQ)
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse')
     expect(init.headers['x-goog-api-key']).toBe(KEY)
     const body = JSON.parse(init.body)
@@ -80,11 +83,11 @@ describe('HTTP 請求格式', () => {
     expect(JSON.parse(buildHttpRequest(cfg('gemini', { model: 'gemini-2.5-pro' }), REQ).init.body).generationConfig.thinkingConfig).toBeUndefined()
   })
   it('OpenRouter／OpenAI：chat/completions、Bearer、stream、token 上限', () => {
-    const or = buildHttpRequest(cfg('openrouter'), REQ)
+    const or = buildHttpRequest(cfg('openrouter', { maxTokens: 1500 }), REQ)
     expect(or.url).toBe('https://openrouter.ai/api/v1/chat/completions')
     expect(or.init.headers.authorization).toBe(`Bearer ${KEY}`)
     expect(JSON.parse(or.init.body)).toMatchObject({ model: 'anthropic/claude-sonnet-4', stream: true, max_tokens: 1500 })
-    const oa = buildHttpRequest(cfg('openai'), REQ)
+    const oa = buildHttpRequest(cfg('openai', { maxTokens: 1500 }), REQ)
     expect(oa.url).toBe('https://api.openai.com/v1/chat/completions')
     expect(JSON.parse(oa.init.body)).toMatchObject({ stream: true, max_completion_tokens: 1500 })
     expect(JSON.parse(oa.init.body).messages).toEqual([
@@ -98,37 +101,49 @@ describe('HTTP 請求格式', () => {
     expect(init.headers['x-api-key']).toBe(KEY)
     expect(init.headers['anthropic-version']).toBe('2023-06-01')
     expect(init.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
-    expect(JSON.parse(init.body)).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 8192, system: 'SYS', stream: true })
+    expect(JSON.parse(init.body)).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 16384, system: 'SYS', stream: true })
   })
-  it('Anthropic：思考 token 計入上限，解盤 max_tokens 至少 8192；5.x 帶 effort low，其他自訂模型不帶', () => {
+  it('Anthropic 預設設定：max_tokens 16384；5.x 帶 effort medium，其他自訂模型不帶', () => {
     for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-sonnet-5']) {
-      const body = JSON.parse(buildHttpRequest(cfg('anthropic', { model }), REQ).init.body)
-      expect(body.max_tokens).toBeGreaterThanOrEqual(8192)
-      expect(body.output_config).toEqual({ effort: 'low' })
+      const body = bodyOf(cfg('anthropic', { model }))
+      expect(body.max_tokens).toBe(16384)
+      expect(body.output_config).toEqual({ effort: 'medium' })
     }
     for (const model of ['claude-sonnet-4-6', 'claude-haiku-4-5', 'claude-3-5-sonnet-latest']) {
-      const body = JSON.parse(buildHttpRequest(cfg('anthropic', { model }), REQ).init.body)
-      expect(body.max_tokens).toBeGreaterThanOrEqual(8192)
+      const body = bodyOf(cfg('anthropic', { model }))
+      expect(body.max_tokens).toBe(16384)
       expect(body).not.toHaveProperty('output_config')
     }
-    expect(JSON.parse(buildHttpRequest(cfg('anthropic'), { ...REQ, maxTokens: 20000 }).init.body).max_tokens).toBe(20000)
   })
-  it('Gemini 2.5 Pro（無法關思考）解盤 maxOutputTokens 至少 8192；其他 Gemini 維持原上限', () => {
-    const pro = JSON.parse(buildHttpRequest(cfg('gemini', { model: 'gemini-2.5-pro' }), REQ).init.body)
-    expect(pro.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(8192)
-    const flash = JSON.parse(buildHttpRequest(cfg('gemini'), REQ).init.body)
-    expect(flash.generationConfig.maxOutputTokens).toBe(1500)
+  it('使用者設定的 maxTokens 原值送出（含比 16384 小的值），不被思考下限拉高', () => {
+    for (const maxTokens of [4096, 8192, 32768]) {
+      expect(bodyOf(cfg('anthropic', { maxTokens })).max_tokens).toBe(maxTokens)
+      expect(bodyOf(cfg('gemini', { model: 'gemini-2.5-pro', maxTokens })).generationConfig.maxOutputTokens).toBe(maxTokens)
+      expect(bodyOf(cfg('gemini', { maxTokens })).generationConfig.maxOutputTokens).toBe(maxTokens)
+      expect(bodyOf(cfg('openai', { maxTokens })).max_completion_tokens).toBe(maxTokens)
+      expect(bodyOf(cfg('openrouter', { maxTokens })).max_tokens).toBe(maxTokens)
+      expect(bodyOf(cfg('custom', { model: 'llama3.1', maxTokens })).max_tokens).toBe(maxTokens)
+    }
   })
-  it('OpenAI 相容端點不受思考下限影響', () => {
-    expect(JSON.parse(buildHttpRequest(cfg('openai'), REQ).init.body).max_completion_tokens).toBe(1500)
-    expect(JSON.parse(buildHttpRequest(cfg('openrouter'), REQ).init.body).max_tokens).toBe(1500)
+  it('使用者設定不受 prompt 的 maxTokens 影響；超範圍的值送出前夾在 512–65536', () => {
+    expect(bodyOf(cfg('anthropic', { maxTokens: 4096 }), { ...REQ, maxTokens: 20000 }).max_tokens).toBe(4096)
+    expect(bodyOf(cfg('anthropic', { maxTokens: 100 })).max_tokens).toBe(512)
+    expect(bodyOf(cfg('openai', { maxTokens: 999999 })).max_completion_tokens).toBe(65536)
+  })
+  it('沒有使用者設定（舊流程）：思考模型 fallback 16384，其他模型沿用 request 上限', () => {
+    expect(bodyOf(legacy(cfg('anthropic'))).max_tokens).toBe(16384)
+    expect(bodyOf(legacy(cfg('anthropic')), { ...REQ, maxTokens: 20000 }).max_tokens).toBe(20000)
+    expect(bodyOf(legacy(cfg('gemini', { model: 'gemini-2.5-pro' }))).generationConfig.maxOutputTokens).toBe(16384)
+    expect(bodyOf(legacy(cfg('gemini'))).generationConfig.maxOutputTokens).toBe(1500)
+    expect(bodyOf(legacy(cfg('openai'))).max_completion_tokens).toBe(1500)
+    expect(bodyOf(legacy(cfg('openrouter'))).max_tokens).toBe(1500)
   })
   it('自訂端點：用使用者的 Base URL；沒填 Key 就不送 Authorization', () => {
     const c = { ...defaultConfig('custom'), model: 'llama3.1', baseUrl: 'http://localhost:11434/v1/' }
     const { url, init } = buildHttpRequest(c, REQ)
     expect(url).toBe('http://localhost:11434/v1/chat/completions')
     expect(init.headers.authorization).toBeUndefined()
-    expect(JSON.parse(init.body).max_tokens).toBe(1500)
+    expect(JSON.parse(init.body).max_tokens).toBe(16384)
   })
 })
 
@@ -384,7 +399,7 @@ describe('測試連線', () => {
     await testConnection(cfg('gemini', { model: 'gemini-2.5-pro' }), { fetchImpl })
     expect(JSON.parse(calls[0].init.body).generationConfig.maxOutputTokens).toBe(8)
   })
-  it('Anthropic 5.5：max_tokens 很小、帶 effort low；HTTP 200 只有思考內容也算成功', async () => {
+  it('Anthropic 5.5：max_tokens 很小、帶 effort medium；HTTP 200 只有思考內容也算成功', async () => {
     for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5']) {
       const { fetchImpl, calls } = mockFetch([
         sse({ type: 'message_start', message: {} }, 'message_start'),
@@ -395,7 +410,22 @@ describe('測試連線', () => {
       await expect(testConnection(cfg('anthropic', { model }), { fetchImpl })).resolves.toHaveProperty('latencyMs')
       const body = JSON.parse(calls[0].init.body)
       expect(body.max_tokens).toBe(16)
-      expect(body.output_config).toEqual({ effort: 'low' })
+      expect(body.output_config).toEqual({ effort: 'medium' })
+    }
+  })
+  it('不受使用者 maxTokens 影響：Anthropic 16、Gemini 8', async () => {
+    for (const maxTokens of [4096, 32768]) {
+      const a = mockFetch([])
+      await testConnection(cfg('anthropic', { maxTokens }), { fetchImpl: a.fetchImpl })
+      expect(JSON.parse(a.calls[0].init.body).max_tokens).toBe(16)
+      for (const model of ['gemini-2.5-flash', 'gemini-2.5-pro']) {
+        const g = mockFetch([])
+        await testConnection(cfg('gemini', { model, maxTokens }), { fetchImpl: g.fetchImpl })
+        expect(JSON.parse(g.calls[0].init.body).generationConfig.maxOutputTokens).toBe(8)
+      }
+      const o = mockFetch([])
+      await testConnection(cfg('openai', { maxTokens }), { fetchImpl: o.fetchImpl })
+      expect(JSON.parse(o.calls[0].init.body).max_completion_tokens).toBe(8)
     }
   })
   it('401 回報具體原因', async () => {

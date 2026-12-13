@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computeChart, type BirthInput } from '../src/lib/bazi'
 import { STOP_COOLDOWN_MS, createReadingController, type ReadingTarget } from '../src/lib/aiReading'
-import { LlmError, type StreamOptions, type StreamResult } from '../src/lib/llmClient'
+import { LlmError, streamChat, type StreamOptions, type StreamResult } from '../src/lib/llmClient'
 import { chartFingerprint, createReadingCache, memoryBackend, readingKey, readingScope, stableHash, type CacheBackend, type CachedReading } from '../src/lib/llmCache'
 import { defaultConfig, type AiConfig } from '../src/lib/llmConfig'
 import { PROMPT_VERSION, pairRequest, singleRequest } from '../src/lib/prompt'
@@ -331,5 +331,27 @@ describe('卡片狀態機', () => {
     ctrl.generate()
     expect(await ctrl.clearScope()).toBe(0)
     calls[0].resolve({ text: 'x' })
+  })
+})
+
+describe('解盤請求的輸出上限來自使用者設定', () => {
+  it('controller 送出的 max_tokens 是 config.maxTokens，不是 prompt 的 1500', async () => {
+    for (const maxTokens of [4096, 16384, 32768]) {
+      const bodies: { max_tokens: number; system: string }[] = []
+      const fetchImpl = vi.fn(async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body))
+        const sse = ['{"type":"content_block_delta","delta":{"type":"text_delta","text":"正文"}}', '{"type":"message_stop"}'].map((d) => `data: ${d}\n\n`).join('')
+        return new Response(sse)
+      }) as unknown as typeof fetch
+      const ctrl = createReadingController({ cache: createReadingCache(memoryBackend()), stream: (c, r, o) => streamChat(c, r, { ...o, fetchImpl }) })
+      const request = singleRequest(a)
+      ctrl.setTarget({ key: `K${maxTokens}`, scope: 'S', request, config: { ...defaultConfig('anthropic'), apiKey: 'k', maxTokens } })
+      await flush()
+      ctrl.generate()
+      await vi.waitFor(() => expect(ctrl.getState().phase).toBe('done'))
+      expect(request.maxTokens).toBe(1500)
+      expect(bodies[0].max_tokens).toBe(maxTokens)
+      expect(bodies[0].system).toBe(request.system)
+    }
   })
 })

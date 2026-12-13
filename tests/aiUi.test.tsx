@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { AiReadingCard } from '../src/components/AiReadingCard'
-import { AiStatusLabel } from '../src/components/AiSettings'
+import { AdvancedSettings, AiStatusLabel, MaxTokensField } from '../src/components/AiSettings'
 import { PairView } from '../src/components/PairView'
 import { SafeMarkdown } from '../src/components/SafeMarkdown'
 import { SingleView } from '../src/components/SingleView'
@@ -81,6 +81,37 @@ describe('AiReadingCard／狀態標籤', () => {
   })
   it('頁首狀態燈：未設定', () => {
     expect(renderToStaticMarkup(<AiStatusLabel />)).toContain('未設定')
+  })
+})
+
+describe('AI 設定：進階設定（輸出上限）', () => {
+  it('預設收合：觸發鈕 aria-expanded=false，看不到預設按鈕與輸入框', () => {
+    const h = renderToStaticMarkup(<AdvancedSettings maxTokens={16384} onChange={noop} />)
+    expect(h).toMatch(/<button[^>]*aria-expanded="false"[^>]*>進階設定/)
+    expect(h).not.toContain('max-tokens-16384')
+    expect(h).not.toContain('id="ai-max-tokens"')
+  })
+  it('展開內容：標籤、4 個快速預設（目前值 aria-pressed）、512–65536 的數字輸入、思考模型說明', () => {
+    const h = renderToStaticMarkup(<MaxTokensField value={16384} onChange={noop} />)
+    expect(h).toContain('輸出上限（max tokens）')
+    for (const n of [4096, 8192, 16384, 32768]) {
+      const btn = h.match(new RegExp(`<button[^>]*data-testid="max-tokens-${n}"[^>]*>`))![0]
+      expect(btn).toContain(`aria-pressed="${n === 16384}"`)
+      expect(btn).toContain(`data-variant="${n === 16384 ? 'default' : 'outline'}"`)
+    }
+    const input = h.match(/<input[^>]*id="ai-max-tokens"[^>]*>/)![0]
+    for (const attr of ['type="number"', 'min="512"', 'max="65536"', 'step="512"', 'value="16384"']) expect(input).toContain(attr)
+    expect(h).toContain('思考型模型（如 Claude 5.x、Gemini 2.5 Pro）會把思考也算進上限，設太小可能沒有正文；預設 16384')
+  })
+  it('自訂值：選中狀態跟著值走；超範圍顯示提示', () => {
+    const h = renderToStaticMarkup(<MaxTokensField value={4096} onChange={noop} />)
+    expect(h).toMatch(/data-testid="max-tokens-4096"/)
+    expect(h.match(/aria-pressed="true"/g)).toHaveLength(1)
+    expect(h.match(/<button[^>]*aria-pressed="true"[^>]*>/)![0]).toContain('max-tokens-4096')
+    const over = renderToStaticMarkup(<MaxTokensField value={100000} onChange={noop} />)
+    expect(over).not.toContain('aria-pressed="true"')
+    expect(over).toContain('範圍為 512–65536，儲存時會調整為 65536')
+    expect(over).toMatch(/<input[^>]*aria-invalid="true"/)
   })
 })
 

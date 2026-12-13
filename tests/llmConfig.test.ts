@@ -7,6 +7,7 @@ import { computeChart } from '../src/lib/bazi'
 import { buildHttpRequest } from '../src/lib/llmClient'
 import {
   AI_CONFIG_KEY,
+  MAX_TOKENS_PRESETS,
   PROVIDERS,
   PROVIDER_IDS,
   clearKey,
@@ -14,9 +15,11 @@ import {
   defaultConfig,
   isReady,
   loadConfig,
+  maxTokensHint,
   modelShortName,
   normalizeBaseUrl,
   normalizeConfig,
+  normalizeMaxTokens,
   saveConfig,
   type AiConfig,
 } from '../src/lib/llmConfig'
@@ -98,7 +101,7 @@ describe('localStorage：獨立 key、驗證、一鍵清除', () => {
     saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET }, ls)
     expect(Object.keys(ls.dump())).toEqual([AI_CONFIG_KEY])
     expect(AI_CONFIG_KEY).toBe('bazi.ai.config.v1')
-    expect(loadConfig(ls)).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', baseUrl: '', apiKey: SECRET })
+    expect(loadConfig(ls)).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', baseUrl: '', apiKey: SECRET, maxTokens: 16384 })
   })
   it('壞資料、未知 provider、型別錯誤一律回預設，不拋例外', () => {
     const ls = createFakeLocalStorage()
@@ -149,9 +152,64 @@ describe('localStorage：獨立 key、驗證、一鍵清除', () => {
   })
 })
 
+describe('輸出上限 maxTokens', () => {
+  it('預設 16384，快速預設 4096／8192／16384／32768', () => {
+    for (const id of PROVIDER_IDS) expect(defaultConfig(id).maxTokens).toBe(16384)
+    expect(normalizeConfig({ provider: 'anthropic' }).maxTokens).toBe(16384)
+    expect(MAX_TOKENS_PRESETS).toEqual([4096, 8192, 16384, 32768])
+  })
+  it('舊存檔沒有 maxTokens 欄位：讀回 16384，其他欄位不變', () => {
+    const ls = createFakeLocalStorage()
+    ls.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', apiKey: SECRET }))
+    expect(loadConfig(ls)).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', apiKey: SECRET, maxTokens: 16384 })
+  })
+  it('clamp 到 512–65536、非整數取整、非數字回 16384，不拋例外', () => {
+    const cases: [unknown, number][] = [
+      [100, 512],
+      [0, 512],
+      [-5, 512],
+      [100000, 65536],
+      [4096.4, 4096],
+      [8191.6, 8192],
+      ['32768', 32768],
+      [' 2000 ', 2000],
+      ['abc', 16384],
+      ['', 16384],
+      [NaN, 16384],
+      [Infinity, 16384],
+      [null, 16384],
+      [undefined, 16384],
+      [{}, 16384],
+      [[4096], 16384],
+    ]
+    for (const [v, want] of cases) {
+      expect(normalizeMaxTokens(v), String(v)).toBe(want)
+      expect(normalizeConfig({ provider: 'gemini', maxTokens: v }).maxTokens, String(v)).toBe(want)
+    }
+  })
+  it('localStorage 儲存與讀回；儲存時夾值', () => {
+    const ls = createFakeLocalStorage()
+    for (const [v, want] of [[4096, 4096], [32768, 32768], [70000, 65536], [300, 512], [1234.7, 1235]] as const) {
+      expect(saveConfig({ ...defaultConfig('anthropic'), maxTokens: v }, ls).maxTokens).toBe(want)
+      expect(JSON.parse(ls.getItem(AI_CONFIG_KEY)!).maxTokens).toBe(want)
+      expect(loadConfig(ls).maxTokens).toBe(want)
+    }
+    ls.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'gemini', maxTokens: 'oops' }))
+    expect(loadConfig(ls).maxTokens).toBe(16384)
+  })
+  it('自訂輸入提示：範圍外、非整數、非數字有繁中提示；合法與空白不提示', () => {
+    expect(maxTokensHint('')).toBeNull()
+    expect(maxTokensHint('4096')).toBeNull()
+    expect(maxTokensHint('100')).toBe('範圍為 512–65536，儲存時會調整為 512')
+    expect(maxTokensHint('100000')).toBe('範圍為 512–65536，儲存時會調整為 65536')
+    expect(maxTokensHint('5000.5')).toBe('需為整數，儲存時會取整為 5001')
+    expect(maxTokensHint('abc')).toBe('請輸入數字；空白會使用預設 16384')
+  })
+})
+
 describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
   // 本機已存一組 Key：匯出、分享、報告都不能讀到它
-  saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET }, createFakeLocalStorage())
+  saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET, maxTokens: 32768 }, createFakeLocalStorage())
   const people = SAMPLE_PEOPLE
   const pair = analyzePair(refs[0], refs[1])
 
@@ -159,6 +217,7 @@ describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
     const json = exportJson(people)
     expect(json).not.toContain(SECRET)
     expect(json).not.toContain(AI_CONFIG_KEY)
+    expect(json).not.toMatch(/maxTokens|32768|apiKey|provider/)
     expect(Object.keys(JSON.parse(json))).toEqual(['app', 'version', 'exportedAt', 'people'])
   })
   it('分享連結、盲測連結、已存報告都不含 Key', () => {
@@ -172,7 +231,10 @@ describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
       base64UrlDecode(blind.split('#blind=')[1]),
       JSON.stringify(createReport({ name: 'r', note: '', mode: 'pair', year: 2026, people: people.slice(0, 2), score: 60, summary: [] })),
     ]
-    for (const o of outputs) expect(o).not.toContain(SECRET)
+    for (const o of outputs) {
+      expect(o).not.toContain(SECRET)
+      expect(o).not.toMatch(/maxTokens|32768|apiKey|provider|bazi\.ai/)
+    }
   })
   it('Prompt（站內呼叫與一鍵複製）永遠不含 Key', () => {
     for (const t of [promptText(singleRequest(refs[0])), promptText(pairRequest(pair, 'business'))]) expect(t).not.toContain(SECRET)

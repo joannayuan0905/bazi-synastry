@@ -2,7 +2,7 @@
  * 瀏覽器直連 LLM：fetch + ReadableStream 串流，統一解析 OpenAI 相容（OpenRouter、Ollama）、Gemini、Anthropic 三種 SSE。
  * 只有收到結束訊號（[DONE]／finishReason／message_stop）才算完整；錯誤一律轉成台灣繁中的 LlmError。
  */
-import { PROVIDERS, configIssue, normalizeBaseUrl, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
+import { PROVIDERS, configIssue, normalizeBaseUrl, normalizeMaxTokens, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
 
 export interface ChatRequest {
   system: string
@@ -92,13 +92,20 @@ export interface HttpRequest {
   init: { method: 'POST'; headers: Record<string, string>; body: string }
 }
 
-/** 會思考的模型：思考 token 計入輸出上限，解盤請求至少給這麼多 */
-const THINKING_MIN_TOKENS = 8192
+/** 沒有使用者設定時，思考型模型（思考 token 計入輸出上限）解盤至少給這麼多 */
+const THINKING_MIN_TOKENS = 16384
 
-/** Anthropic 5.x（Adaptive Thinking 常駐）：帶 effort low 讓思考精簡 */
+/** Anthropic 5.x（Adaptive Thinking 常駐）：帶 effort medium */
 const isAnthropic5 = (model: string) => /^claude-[a-z]+-5(-|$)/.test(model)
 
 const baseOf = (cfg: AiConfig) => (cfg.provider === 'custom' ? normalizeBaseUrl(cfg.baseUrl) ?? '' : PROVIDERS[cfg.provider].baseUrl)
+
+/** 輸出上限：測試連線用 req 的小值；解盤以使用者設定為準，沒有設定時思考型模型才補到 THINKING_MIN_TOKENS */
+function outputLimit(cfg: AiConfig, req: ChatRequest, thinks: boolean, test?: boolean): number {
+  if (test) return req.maxTokens
+  if (cfg.maxTokens != null) return normalizeMaxTokens(cfg.maxTokens)
+  return thinks ? Math.max(req.maxTokens, THINKING_MIN_TOKENS) : req.maxTokens
+}
 
 export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?: boolean } = {}): HttpRequest {
   const format = PROVIDERS[cfg.provider].format
@@ -108,8 +115,7 @@ export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?:
     const model = cfg.model.replace(/^models\//, '')
     headers['x-goog-api-key'] = cfg.apiKey
     // 2.5 Pro 無法關閉思考，思考 token 計入上限
-    const thinks = !opts.test && /^gemini-2\.5-pro/.test(model)
-    const generationConfig: Record<string, unknown> = { maxOutputTokens: thinks ? Math.max(req.maxTokens, THINKING_MIN_TOKENS) : req.maxTokens }
+    const generationConfig: Record<string, unknown> = { maxOutputTokens: outputLimit(cfg, req, /^gemini-2\.5-pro/.test(model), opts.test) }
     // 2.5 Flash 的思考 token 也算在上限內，關掉避免正文被截斷
     if (/^gemini-2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }
     return {
@@ -136,8 +142,8 @@ export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?:
         headers,
         body: JSON.stringify({
           model: cfg.model,
-          max_tokens: opts.test ? req.maxTokens : Math.max(req.maxTokens, THINKING_MIN_TOKENS),
-          ...(isAnthropic5(cfg.model) && { output_config: { effort: 'low' } }),
+          max_tokens: outputLimit(cfg, req, true, opts.test),
+          ...(isAnthropic5(cfg.model) && { output_config: { effort: 'medium' } }),
           system: req.system,
           messages: [{ role: 'user', content: req.user }],
           stream: true,
@@ -147,7 +153,8 @@ export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?:
   }
   if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`
   // OpenAI 新模型只認 max_completion_tokens；OpenRouter、Ollama 等相容端點用 max_tokens
-  const limit = cfg.provider === 'openai' ? { max_completion_tokens: req.maxTokens } : { max_tokens: req.maxTokens }
+  const maxTokens = outputLimit(cfg, req, false, opts.test)
+  const limit = cfg.provider === 'openai' ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }
   return {
     url: `${base}/chat/completions`,
     init: {

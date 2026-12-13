@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Eraser, PlugZap } from 'lucide-react'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
@@ -9,7 +10,22 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAiConfig, useIsDesktop } from '@/lib/aiHooks'
 import { testConnection, LlmError } from '@/lib/llmClient'
-import { PROVIDERS, PROVIDER_IDS, aiConfigStore, configIssue, defaultConfig, isReady, modelShortName, type AiConfig, type ProviderId } from '@/lib/llmConfig'
+import {
+  MAX_TOKENS_DEFAULT,
+  MAX_TOKENS_MAX,
+  MAX_TOKENS_MIN,
+  MAX_TOKENS_PRESETS,
+  PROVIDERS,
+  PROVIDER_IDS,
+  aiConfigStore,
+  configIssue,
+  defaultConfig,
+  isReady,
+  maxTokensHint,
+  modelShortName,
+  type AiConfig,
+  type ProviderId,
+} from '@/lib/llmConfig'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -29,6 +45,58 @@ export function AiStatusLabel({ className }: { className?: string }) {
   )
 }
 
+/** 輸出上限：快速預設＋自訂數字；空白回預設，超範圍／非整數只提示，儲存時由 normalizeConfig 夾值取整 */
+export function MaxTokensField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value))
+  const hint = maxTokensHint(text)
+  const edit = (t: string) => {
+    setText(t)
+    onChange(t.trim() ? Number(t) : MAX_TOKENS_DEFAULT)
+  }
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="ai-max-tokens">輸出上限（max tokens）</Label>
+      <div role="group" aria-label="輸出上限快速預設" className="flex flex-wrap gap-1.5">
+        {MAX_TOKENS_PRESETS.map((n) => (
+          <Button key={n} type="button" size="sm" variant={value === n ? 'default' : 'outline'} aria-pressed={value === n} data-testid={`max-tokens-${n}`} onClick={() => edit(String(n))}>
+            {n}
+          </Button>
+        ))}
+      </div>
+      <Input
+        id="ai-max-tokens"
+        type="number"
+        inputMode="numeric"
+        min={MAX_TOKENS_MIN}
+        max={MAX_TOKENS_MAX}
+        step={512}
+        value={text}
+        placeholder={String(MAX_TOKENS_DEFAULT)}
+        aria-invalid={!!hint}
+        aria-describedby="ai-max-tokens-help"
+        onChange={(e) => edit(e.target.value)}
+      />
+      {hint && <p role="status" className="text-xs">{hint}</p>}
+      <p id="ai-max-tokens-help" className="text-xs leading-relaxed text-muted-foreground">
+        思考型模型（如 Claude 5.x、Gemini 2.5 Pro）會把思考也算進上限，設太小可能沒有正文；預設 {MAX_TOKENS_DEFAULT}。
+      </p>
+    </div>
+  )
+}
+
+export function AdvancedSettings({ maxTokens, onChange }: { maxTokens: number; onChange: (n: number) => void }) {
+  return (
+    <Accordion type="single" collapsible data-testid="ai-advanced">
+      <AccordionItem value="advanced" className="border-y">
+        <AccordionTrigger className="font-medium">進階設定</AccordionTrigger>
+        <AccordionContent>
+          <MaxTokensField value={maxTokens} onChange={onChange} />
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  )
+}
+
 function SettingsForm({ onDone }: { onDone: () => void }) {
   const saved = useAiConfig()
   const [draft, setDraft] = useState<AiConfig>(saved)
@@ -42,7 +110,7 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
     setTest({ kind: 'idle' })
     setCleared(false)
   }
-  const pickProvider = (p: ProviderId) => set(p === saved.provider ? saved : defaultConfig(p))
+  const pickProvider = (p: ProviderId) => set({ ...(p === saved.provider ? saved : defaultConfig(p)), maxTokens: draft.maxTokens })
 
   const runTest = async () => {
     setTest({ kind: 'running' })
@@ -120,6 +188,8 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
           <Input id="ai-model" spellCheck={false} value={draft.model} placeholder="例如 llama3.1:8b" onChange={(e) => set({ model: e.target.value.trim() })} />
         )}
       </div>
+
+      <AdvancedSettings maxTokens={draft.maxTokens} onChange={(maxTokens) => set({ maxTokens })} />
 
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
