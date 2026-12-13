@@ -92,16 +92,24 @@ export interface HttpRequest {
   init: { method: 'POST'; headers: Record<string, string>; body: string }
 }
 
+/** 會思考的模型：思考 token 計入輸出上限，解盤請求至少給這麼多 */
+const THINKING_MIN_TOKENS = 8192
+
+/** Anthropic 5.x（Adaptive Thinking 常駐）：帶 effort low 讓思考精簡 */
+const isAnthropic5 = (model: string) => /^claude-[a-z]+-5(-|$)/.test(model)
+
 const baseOf = (cfg: AiConfig) => (cfg.provider === 'custom' ? normalizeBaseUrl(cfg.baseUrl) ?? '' : PROVIDERS[cfg.provider].baseUrl)
 
-export function buildHttpRequest(cfg: AiConfig, req: ChatRequest): HttpRequest {
+export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?: boolean } = {}): HttpRequest {
   const format = PROVIDERS[cfg.provider].format
   const base = baseOf(cfg)
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (format === 'gemini') {
     const model = cfg.model.replace(/^models\//, '')
     headers['x-goog-api-key'] = cfg.apiKey
-    const generationConfig: Record<string, unknown> = { maxOutputTokens: req.maxTokens }
+    // 2.5 Pro 無法關閉思考，思考 token 計入上限
+    const thinks = !opts.test && /^gemini-2\.5-pro/.test(model)
+    const generationConfig: Record<string, unknown> = { maxOutputTokens: thinks ? Math.max(req.maxTokens, THINKING_MIN_TOKENS) : req.maxTokens }
     // 2.5 Flash 的思考 token 也算在上限內，關掉避免正文被截斷
     if (/^gemini-2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }
     return {
@@ -126,7 +134,14 @@ export function buildHttpRequest(cfg: AiConfig, req: ChatRequest): HttpRequest {
       init: {
         method: 'POST',
         headers,
-        body: JSON.stringify({ model: cfg.model, max_tokens: req.maxTokens, system: req.system, messages: [{ role: 'user', content: req.user }], stream: true }),
+        body: JSON.stringify({
+          model: cfg.model,
+          max_tokens: opts.test ? req.maxTokens : Math.max(req.maxTokens, THINKING_MIN_TOKENS),
+          ...(isAnthropic5(cfg.model) && { output_config: { effort: 'low' } }),
+          system: req.system,
+          messages: [{ role: 'user', content: req.user }],
+          stream: true,
+        }),
       },
     }
   }
@@ -261,6 +276,10 @@ export interface StreamResult {
   text: string
 }
 
+export const THINKING_EXHAUSTED = '模型思考耗盡輸出上限，未產出正文（已超出 max_tokens）'
+/** 各格式「達輸出上限」的 finishReason */
+const TRUNCATED = new Set(['max_tokens', 'MAX_TOKENS', 'length'])
+
 /**
  * 30 秒內沒收到任何資料就逾時（每收到一塊重新計時）。
  * 正常結束才 resolve；被中止、斷線、沒有結束訊號一律拋 LlmError。
@@ -285,9 +304,11 @@ export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOp
   let text = ''
   let finished = false
   let providerError: string | null = null
+  let finishReason: string | undefined
   const parser = createSseParser((ev) => {
     const d = interpretEvent(format, ev)
     if (d.error) providerError ??= d.error
+    if (d.finishReason) finishReason = d.finishReason
     if (d.done) finished = true
     if (d.text) {
       text += d.text
@@ -315,7 +336,11 @@ export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOp
     parser.end()
     if (providerError) throw new LlmError('provider', { detail: redact(providerError, cfg.apiKey).slice(0, DETAIL_MAX) })
     if (!finished) throw new LlmError('incomplete')
-    if (!text.trim()) throw new LlmError('empty')
+    if (!text.trim()) {
+      const detail = `finishReason=${finishReason ?? 'none'}`
+      if (finishReason && TRUNCATED.has(finishReason)) throw new LlmError('empty', { message: THINKING_EXHAUSTED, detail })
+      throw new LlmError('empty', { detail })
+    }
     return { text }
   } catch (e) {
     if (opts.signal?.aborted) throw new LlmError('aborted')
@@ -328,11 +353,12 @@ export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOp
   }
 }
 
-/** 測試連線：送最小請求（max 8 token），只看 HTTP 狀態，不讀完內容 */
+/** 測試連線：送最小請求，只看 HTTP 狀態，不讀完內容（思考模型可能只回思考內容，仍算成功） */
 export async function testConnection(cfg: AiConfig, opts: { fetchImpl?: typeof fetch; timeoutMs?: number; now?: () => number } = {}): Promise<{ latencyMs: number }> {
   if (configIssue(cfg)) throw new LlmError('config', { detail: configIssue(cfg)! })
   const now = opts.now ?? (() => performance.now())
-  const { url, init } = buildHttpRequest(cfg, { system: '只回覆 OK', user: 'OK', maxTokens: 8 })
+  const maxTokens = PROVIDERS[cfg.provider].format === 'anthropic' ? 16 : 8
+  const { url, init } = buildHttpRequest(cfg, { system: '只回覆 OK', user: 'OK', maxTokens }, { test: true })
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? TEST_TIMEOUT_MS)
   const start = now()

@@ -51,7 +51,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     label: 'Anthropic Claude',
     format: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
-    models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-sonnet-4-20250514', 'claude-opus-4-20250514'],
+    models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
     keyRequired: true,
     note: '瀏覽器直連需官方標頭 anthropic-dangerous-direct-browser-access（本站已自動附上），部分公司網路或瀏覽器擴充仍可能阻擋。若直連遇 CORS 阻擋，建議改選 OpenRouter，或使用一鍵複製 Prompt 貼到 Claude 網頁版。',
   },
@@ -86,6 +86,9 @@ export const defaultConfig = (provider: ProviderId = 'gemini'): AiConfig => ({
   apiKey: '',
 })
 
+/** 已退役（2026-06-15）的 Anthropic 模型，讀取存檔時換成預設 */
+const RETIRED_ANTHROPIC = new Set(['claude-sonnet-4-20250514', 'claude-opus-4-20250514'])
+
 const clean = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, FIELD_MAX) : '')
 
 /** 逐欄驗證；壞資料一律回預設，不拋例外 */
@@ -94,9 +97,10 @@ export function normalizeConfig(raw: unknown): AiConfig {
   const r = raw as Record<string, unknown>
   const provider = PROVIDER_IDS.includes(r.provider as ProviderId) ? (r.provider as ProviderId) : 'gemini'
   const base = defaultConfig(provider)
+  const model = clean(r.model)
   return {
     provider,
-    model: clean(r.model) || base.model,
+    model: !model || (provider === 'anthropic' && RETIRED_ANTHROPIC.has(model)) ? base.model : model,
     baseUrl: provider === 'custom' ? clean(r.baseUrl) || base.baseUrl : '',
     apiKey: clean(r.apiKey),
   }

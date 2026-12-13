@@ -14,6 +14,7 @@ import {
   redact,
   streamChat,
   testConnection,
+  THINKING_EXHAUSTED,
   type SseEvent,
 } from '../src/lib/llmClient'
 import { PROVIDERS, defaultConfig, type AiConfig, type ProviderId } from '../src/lib/llmConfig'
@@ -97,7 +98,30 @@ describe('HTTP 請求格式', () => {
     expect(init.headers['x-api-key']).toBe(KEY)
     expect(init.headers['anthropic-version']).toBe('2023-06-01')
     expect(init.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
-    expect(JSON.parse(init.body)).toMatchObject({ max_tokens: 1800, system: 'SYS', stream: true })
+    expect(JSON.parse(init.body)).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 8192, system: 'SYS', stream: true })
+  })
+  it('Anthropic：思考 token 計入上限，解盤 max_tokens 至少 8192；5.x 帶 effort low，其他自訂模型不帶', () => {
+    for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-sonnet-5']) {
+      const body = JSON.parse(buildHttpRequest(cfg('anthropic', { model }), REQ).init.body)
+      expect(body.max_tokens).toBeGreaterThanOrEqual(8192)
+      expect(body.output_config).toEqual({ effort: 'low' })
+    }
+    for (const model of ['claude-sonnet-4-6', 'claude-haiku-4-5', 'claude-3-5-sonnet-latest']) {
+      const body = JSON.parse(buildHttpRequest(cfg('anthropic', { model }), REQ).init.body)
+      expect(body.max_tokens).toBeGreaterThanOrEqual(8192)
+      expect(body).not.toHaveProperty('output_config')
+    }
+    expect(JSON.parse(buildHttpRequest(cfg('anthropic'), { ...REQ, maxTokens: 20000 }).init.body).max_tokens).toBe(20000)
+  })
+  it('Gemini 2.5 Pro（無法關思考）解盤 maxOutputTokens 至少 8192；其他 Gemini 維持原上限', () => {
+    const pro = JSON.parse(buildHttpRequest(cfg('gemini', { model: 'gemini-2.5-pro' }), REQ).init.body)
+    expect(pro.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(8192)
+    const flash = JSON.parse(buildHttpRequest(cfg('gemini'), REQ).init.body)
+    expect(flash.generationConfig.maxOutputTokens).toBe(1500)
+  })
+  it('OpenAI 相容端點不受思考下限影響', () => {
+    expect(JSON.parse(buildHttpRequest(cfg('openai'), REQ).init.body).max_completion_tokens).toBe(1500)
+    expect(JSON.parse(buildHttpRequest(cfg('openrouter'), REQ).init.body).max_tokens).toBe(1500)
   })
   it('自訂端點：用使用者的 Base URL；沒填 Key 就不送 Authorization', () => {
     const c = { ...defaultConfig('custom'), model: 'llama3.1', baseUrl: 'http://localhost:11434/v1/' }
@@ -188,9 +212,41 @@ describe('streamChat：逐段輸出與結束訊號', () => {
     const { fetchImpl } = mockFetch([openaiChunk('寫到一半')])
     await expect(streamChat(cfg('openai'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'incomplete', message: ERROR_TEXT.incomplete })
   })
-  it('有結束訊號但沒有內容：拋 empty', async () => {
+  it('有結束訊號但沒有內容：拋 empty，detail 註明未收到 finishReason', async () => {
     const { fetchImpl } = mockFetch([sse('[DONE]')])
-    await expect(streamChat(cfg('openai'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'empty' })
+    await expect(streamChat(cfg('openai'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'empty', message: ERROR_TEXT.empty, detail: 'finishReason=none' })
+  })
+  it('Anthropic 思考吃光 max_tokens（stop_reason max_tokens、正文 0 字）：拋思考耗盡訊息', async () => {
+    const { fetchImpl } = mockFetch([
+      sse({ type: 'message_start', message: {} }, 'message_start'),
+      sse({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, 'content_block_start'),
+      sse({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'x' } }, 'content_block_delta'),
+      sse({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } }, 'message_delta'),
+      sse({ type: 'message_stop' }, 'message_stop'),
+    ])
+    const err = (await streamChat(cfg('anthropic'), REQ, { fetchImpl }).catch((e) => e)) as LlmError
+    expect(err).toMatchObject({ kind: 'empty', message: '模型思考耗盡輸出上限，未產出正文（已超出 max_tokens）' })
+    expect(err.message).toBe(THINKING_EXHAUSTED)
+    expect(err.detail).toContain('max_tokens')
+  })
+  it('Gemini MAX_TOKENS、OpenAI length 且無正文：同樣拋思考耗盡訊息', async () => {
+    for (const [provider, chunks, reason] of [
+      ['gemini', [sse({ candidates: [{ content: { parts: [{ text: '想', thought: true }] }, finishReason: 'MAX_TOKENS' }] })], 'MAX_TOKENS'],
+      ['openai', [openaiChunk('', 'length'), sse('[DONE]')], 'length'],
+    ] as const) {
+      const { fetchImpl } = mockFetch([...chunks])
+      const err = (await streamChat(cfg(provider, provider === 'gemini' ? { model: 'gemini-2.5-pro' } : {}), REQ, { fetchImpl }).catch((e) => e)) as LlmError
+      expect(err).toMatchObject({ kind: 'empty', message: THINKING_EXHAUSTED })
+      expect(err.detail).toContain(reason)
+    }
+  })
+  it('其他原因的空回傳：維持原訊息，detail 帶 finishReason', async () => {
+    const { fetchImpl } = mockFetch([sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }, 'message_delta'), sse({ type: 'message_stop' }, 'message_stop')])
+    await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).rejects.toMatchObject({ kind: 'empty', message: ERROR_TEXT.empty, detail: 'finishReason=end_turn' })
+  })
+  it('有正文時即使 max_tokens 截斷也照常回傳', async () => {
+    const { fetchImpl } = mockFetch([anthropicDelta('正文'), sse({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } }, 'message_delta'), sse({ type: 'message_stop' }, 'message_stop')])
+    await expect(streamChat(cfg('anthropic'), REQ, { fetchImpl })).resolves.toEqual({ text: '正文' })
   })
   it('串流中途收到服務錯誤事件：拋 provider 並帶原因（遮蔽 Key）', async () => {
     const { fetchImpl } = mockFetch([anthropicDelta('a'), sse({ type: 'error', error: { message: `bad key ${KEY}` } }, 'error')])
@@ -322,6 +378,25 @@ describe('測試連線', () => {
     const res = await testConnection(cfg('gemini'), { fetchImpl, now: () => (t += 120) })
     expect(res.latencyMs).toBe(120)
     expect(JSON.parse(calls[0].init.body).generationConfig.maxOutputTokens).toBe(8)
+  })
+  it('Gemini 2.5 Pro 測試連線也維持 8，不套思考下限', async () => {
+    const { fetchImpl, calls } = mockFetch([geminiChunk('OK', 'STOP')])
+    await testConnection(cfg('gemini', { model: 'gemini-2.5-pro' }), { fetchImpl })
+    expect(JSON.parse(calls[0].init.body).generationConfig.maxOutputTokens).toBe(8)
+  })
+  it('Anthropic 5.5：max_tokens 很小、帶 effort low；HTTP 200 只有思考內容也算成功', async () => {
+    for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5']) {
+      const { fetchImpl, calls } = mockFetch([
+        sse({ type: 'message_start', message: {} }, 'message_start'),
+        sse({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, 'content_block_start'),
+        sse({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } }, 'message_delta'),
+        sse({ type: 'message_stop' }, 'message_stop'),
+      ])
+      await expect(testConnection(cfg('anthropic', { model }), { fetchImpl })).resolves.toHaveProperty('latencyMs')
+      const body = JSON.parse(calls[0].init.body)
+      expect(body.max_tokens).toBe(16)
+      expect(body.output_config).toEqual({ effort: 'low' })
+    }
   })
   it('401 回報具體原因', async () => {
     const { fetchImpl } = mockFetch([], { status: 401 })

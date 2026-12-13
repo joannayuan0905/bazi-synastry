@@ -43,7 +43,8 @@ describe('5 種 Provider', () => {
     expect(PROVIDERS.openrouter.baseUrl).toBe('https://openrouter.ai/api/v1')
     expect(PROVIDERS.openrouter.models).toContain('anthropic/claude-sonnet-4')
     expect(PROVIDERS.openai.models).toEqual(['gpt-4.1', 'gpt-4.1-mini'])
-    expect(PROVIDERS.anthropic.models).toContain('claude-sonnet-4-20250514')
+    expect(PROVIDERS.anthropic.models).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'])
+    expect(defaultConfig('anthropic').model).toBe('claude-sonnet-5-5')
     expect(PROVIDERS.custom.models).toEqual([])
   })
   it('Anthropic 與自訂端點都有清楚的 CORS 提示', () => {
@@ -74,6 +75,17 @@ describe('5 種 Provider', () => {
     expect(modelShortName('anthropic/claude-sonnet-4')).toBe('claude-sonnet-4')
     expect(modelShortName('claude-sonnet-4-20250514')).toBe('claude-sonnet-4')
     expect(modelShortName('gemini-2.5-flash')).toBe('gemini-2.5-flash')
+  })
+  it('已退役的 Anthropic 4.0 模型不在清單；存檔自動換成 claude-sonnet-5-5', () => {
+    for (const old of ['claude-sonnet-4-20250514', 'claude-opus-4-20250514']) {
+      expect(PROVIDERS.anthropic.models).not.toContain(old)
+      expect(normalizeConfig({ provider: 'anthropic', model: old, apiKey: 'k' })).toMatchObject({ model: 'claude-sonnet-5-5', apiKey: 'k' })
+      const storage = createFakeLocalStorage()
+      storage.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: 'anthropic', model: old, apiKey: 'k' }))
+      expect(loadConfig(storage).model).toBe('claude-sonnet-5-5')
+    }
+    expect(normalizeConfig({ provider: 'anthropic', model: 'claude-sonnet-4-6', apiKey: 'k' }).model).toBe('claude-sonnet-4-6')
+    expect(normalizeConfig({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', apiKey: 'k' }).model).toBe('anthropic/claude-sonnet-4')
   })
   it('自訂模型 ID 原樣保留（新模型不用改程式）', () => {
     expect(normalizeConfig({ provider: 'openrouter', model: 'some/new-model-2027', apiKey: 'k' }).model).toBe('some/new-model-2027')
