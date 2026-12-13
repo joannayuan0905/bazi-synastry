@@ -49,7 +49,7 @@ describe('5 種 Provider', () => {
     expect(PROVIDERS.openrouter.baseUrl).toBe('https://openrouter.ai/api/v1')
     expect(PROVIDERS.openrouter.models).toContain('anthropic/claude-sonnet-4')
     expect(PROVIDERS.openai.models).toEqual(['gpt-4.1', 'gpt-4.1-mini'])
-    expect(PROVIDERS.anthropic.models).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'])
+    expect(PROVIDERS.anthropic.models).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
     expect(defaultConfig('anthropic').model).toBe('claude-sonnet-5-5')
     expect(PROVIDERS.custom.models).toEqual([])
   })
@@ -92,6 +92,26 @@ describe('5 種 Provider', () => {
     }
     expect(normalizeConfig({ provider: 'anthropic', model: 'claude-sonnet-4-6', apiKey: 'k' }).model).toBe('claude-sonnet-4-6')
     expect(normalizeConfig({ provider: 'openrouter', model: 'anthropic/claude-sonnet-4', apiKey: 'k' }).model).toBe('anthropic/claude-sonnet-4')
+  })
+  it('IA_SPEC §4.2：claude-fable-5-2 在 Anthropic 清單末位，預設仍為 claude-sonnet-5-5', () => {
+    expect(PROVIDERS.anthropic.models.at(-1)).toBe('claude-fable-5-2')
+    expect(PROVIDERS.anthropic.models.indexOf('claude-fable-5-2')).toBe(PROVIDERS.anthropic.models.length - 1)
+    expect(defaultConfig('anthropic').model).toBe('claude-sonnet-5-5')
+    expect(normalizeConfig({ provider: 'anthropic', apiKey: 'k' }).model).toBe('claude-sonnet-5-5')
+    // 既有使用者已存的模型原樣保留，不會被改成 Fable
+    for (const m of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']) expect(normalizeConfig({ provider: 'anthropic', model: m, apiKey: 'k' }).model).toBe(m)
+    expect(modelShortName('claude-fable-5-2')).toBe('claude-fable-5-2')
+  })
+  it('IA_SPEC §4.2：Anthropic 每個模型都有顯示名稱、標籤與說明；說明不含價格數字或未查證比較', () => {
+    const info = PROVIDERS.anthropic.modelInfo!
+    expect(Object.keys(info)).toEqual(PROVIDERS.anthropic.models)
+    expect(info['claude-fable-5-2']).toEqual({ label: 'Claude Fable 5.2', tag: '最高階', hint: '適合流年逐月深解與特殊格局覆核；費用與等待時間較高' })
+    for (const m of PROVIDERS.anthropic.models) {
+      const { label, tag, hint } = info[m]
+      expect(label.length * tag.length * hint.length, m).toBeGreaterThan(0)
+      const text = `${label}${tag}${hint}`.replace(/\d+\.\d+/, '') // 去掉版本號（5.5、5.2）
+      expect(text, m).not.toMatch(/\d|\$|＄|美元|美金|元|USD|價格|單價|最貴|最便宜/)
+    }
   })
   it('自訂模型 ID 原樣保留（新模型不用改程式）', () => {
     expect(normalizeConfig({ provider: 'openrouter', model: 'some/new-model-2027', apiKey: 'k' }).model).toBe('some/new-model-2027')

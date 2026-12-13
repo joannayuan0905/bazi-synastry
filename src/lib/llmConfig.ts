@@ -14,6 +14,14 @@ export interface ProviderInfo {
   keyRequired: boolean
   recommended?: string
   note: string
+  /** 設定頁模型選單的顯示名稱、標籤與一句說明；沒列到的模型直接顯示 ID */
+  modelInfo?: Record<string, ModelInfo>
+}
+
+export interface ModelInfo {
+  label: string
+  tag: string
+  hint: string
 }
 
 export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
@@ -51,7 +59,14 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     label: 'Anthropic Claude',
     format: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
-    models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
+    // Fable 放末位；models[0] 仍為預設
+    models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    modelInfo: {
+      'claude-sonnet-5-5': { label: 'Claude Sonnet 5.5', tag: '日常首選', hint: '品質與費用平衡，本命與大運深解夠用' },
+      'claude-opus-5-5': { label: 'Claude Opus 5.5', tag: '進階深解', hint: '推理更細，適合較複雜的盤' },
+      'claude-haiku-5-5': { label: 'Claude Haiku 5.5', tag: '快看・最省', hint: '速度最快、額度用最少，適合先看個大概' },
+      'claude-fable-5-2': { label: 'Claude Fable 5.2', tag: '最高階', hint: '適合流年逐月深解與特殊格局覆核；費用與等待時間較高' },
+    },
     keyRequired: true,
     note: '瀏覽器直連需官方標頭 anthropic-dangerous-direct-browser-access（本站已自動附上），部分公司網路或瀏覽器擴充仍可能阻擋。若直連遇 CORS 阻擋，建議改選 OpenRouter，或使用一鍵複製 Prompt 貼到 Claude 網頁版。',
   },
