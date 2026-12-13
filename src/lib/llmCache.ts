@@ -1,6 +1,7 @@
 /**
- * AI 解盤本機快取（IndexedDB）：同命盤＋同視角＋同模型＋同 Prompt 版本直接讀快取，不重複扣費。
- * 只寫入完整生成的結果；讀寫失敗（無痕模式、配額）一律當作沒有快取，不影響畫面。
+ * AI 解盤本機快取：IndexedDB 為主、localStorage（bazi.ai.cache.v1）備援，兩層同時寫入、讀取時 IDB 優先。
+ * 同命盤＋同視角＋同模型＋同 Prompt 版本直接讀快取，不重複扣費；沒有時退回同命盤同視角最新的一筆（換模型不隱藏舊解盤）。
+ * 只寫入完整生成的結果；put 回傳是否真的存進任一層，兩層都失敗由畫面提示使用者自行保存。
  */
 import type { Chart } from './bazi'
 import { AI_STORE, withStore } from './idb'
@@ -13,6 +14,8 @@ export interface CachedReading {
   key: string
   /** 同一張命盤（或同一組人）的所有快取共用，用來「清除本盤快取」 */
   scope: string
+  /** 雙人視角；單人為 undefined。與 scope 合起來是「同一張卡片」，換模型時用來找舊解盤 */
+  lens?: LensId
   text: string
   provider: ProviderId
   model: string
@@ -60,6 +63,48 @@ export const idbBackend: CacheBackend = {
   list: () => withStore<CachedReading[]>(AI_STORE, 'readonly', (s) => s.getAll()),
 }
 
+export const AI_CACHE_KEY = 'bazi.ai.cache.v1'
+export const LS_MAX_ENTRIES = 30
+/** 以 UTF-16 計（瀏覽器 localStorage 配額的計法），約 1.5MB */
+export const LS_MAX_BYTES = 1_500_000
+
+type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+const isQuota = (e: unknown) => e instanceof DOMException && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+
+/** localStorage 備援：單一 key 存最新寫入在前的陣列，超過筆數或大小、或遇配額錯誤就淘汰最舊的 */
+export function localBackend(storage: () => KeyValueStorage = () => localStorage): CacheBackend {
+  /** 壞資料當作空的，下次寫入直接覆蓋 */
+  const read = (): CachedReading[] => {
+    try {
+      const v = JSON.parse(storage().getItem(AI_CACHE_KEY) ?? '[]') as unknown
+      return Array.isArray(v) ? v.filter(isReading) : []
+    } catch {
+      return []
+    }
+  }
+  const write = (list: CachedReading[]) => {
+    let rest = list.slice(0, LS_MAX_ENTRIES)
+    while (rest.length > 1 && JSON.stringify(rest).length * 2 > LS_MAX_BYTES) rest = rest.slice(0, -1)
+    for (;;) {
+      try {
+        if (rest.length) storage().setItem(AI_CACHE_KEY, JSON.stringify(rest))
+        else storage().removeItem(AI_CACHE_KEY)
+        return
+      } catch (e) {
+        if (!isQuota(e) || rest.length <= 1) throw e
+        rest = rest.slice(0, -1)
+      }
+    }
+  }
+  return {
+    get: async (key) => read().find((e) => e.key === key),
+    put: async (entry) => write([{ ...entry }, ...read().filter((e) => e.key !== entry.key)]),
+    delete: async (key) => write(read().filter((e) => e.key !== key)),
+    list: async () => read(),
+  }
+}
+
 export function memoryBackend(): CacheBackend {
   const m = new Map<string, CachedReading>()
   return {
@@ -70,37 +115,38 @@ export function memoryBackend(): CacheBackend {
   }
 }
 
-const isReading = (x: unknown): x is CachedReading =>
-  !!x && typeof x === 'object' && typeof (x as CachedReading).text === 'string' && typeof (x as CachedReading).key === 'string'
+function isReading(x: unknown): x is CachedReading {
+  const e = x as CachedReading
+  return !!e && typeof e === 'object' && typeof e.text === 'string' && !!e.text.trim() && typeof e.key === 'string'
+}
 
-export function createReadingCache(backend: CacheBackend = idbBackend) {
+/** 依序傳入的各層：讀取時前面的優先、寫入時每層都寫；不傳就是 IndexedDB＋localStorage */
+export function createReadingCache(...given: CacheBackend[]) {
+  const layers = given.length ? given : [idbBackend, localBackend()]
+  const listAll = async () => (await Promise.all(layers.map((l) => l.list().catch(() => [])))).flat().filter(isReading)
   return {
     async get(key: string): Promise<CachedReading | null> {
-      try {
-        const e = await backend.get(key)
-        return isReading(e) && e.text.trim() ? e : null
-      } catch {
-        return null
+      for (const l of layers) {
+        const e = await l.get(key).catch(() => undefined)
+        if (isReading(e)) return e
       }
+      return null
     },
-    /** 只接受非空的完整結果；回傳是否寫入成功 */
+    /** 同 scope＋同視角最新的一筆，不論 provider／模型／進階設定 */
+    async getLatest(scope: string, lens?: LensId): Promise<CachedReading | null> {
+      const hits = (await listAll()).filter((e) => e.scope === scope && e.lens === lens)
+      return hits.reduce<CachedReading | null>((best, e) => (!best || e.createdAt > best.createdAt ? e : best), null)
+    },
+    /** 只接受非空的完整結果；回傳是否真的寫進任一層 */
     async put(entry: CachedReading): Promise<boolean> {
       if (!entry.text.trim()) return false
-      try {
-        await backend.put(entry)
-        return true
-      } catch {
-        return false
-      }
+      const results = await Promise.allSettled(layers.map((l) => l.put(entry)))
+      return results.some((r) => r.status === 'fulfilled')
     },
     async clearScope(scope: string): Promise<number> {
-      try {
-        const hits = (await backend.list()).filter((e) => isReading(e) && e.scope === scope)
-        for (const e of hits) await backend.delete(e.key)
-        return hits.length
-      } catch {
-        return 0
-      }
+      const keys = new Set((await listAll()).filter((e) => e.scope === scope).map((e) => e.key))
+      for (const key of keys) await Promise.allSettled(layers.map((l) => l.delete(key)))
+      return keys.size
     },
   }
 }

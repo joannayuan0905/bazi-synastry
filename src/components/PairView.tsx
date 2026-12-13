@@ -275,7 +275,7 @@ export function PairView({
         </p>
       </div>
       <LensHero r={r} lens={lens} />
-      <AiReadingCard key={`${scope}|${lens}`} title={`AI 深度合盤・${LENS_LABEL[lens]}視角`} action="AI 深度合盤" request={request} scope={scope} lens={lens} keyTags={keyTags} />
+      <AiReadingCard key={`${scope}|${lens}`} title={`AI 深度合盤・${LENS_LABEL[lens]}視角`} action="AI 深度合盤" names={[r.a.name, r.b.name]} request={request} scope={scope} lens={lens} keyTags={keyTags} />
       <Tabs value={tab} onValueChange={(v) => onTabChange(v as PairTab)} className="gap-5">
         <TabsList variant="line" className="h-10 w-full justify-start gap-6 border-b p-0">
           <TabsTrigger value="natal" className="flex-none px-0.5 text-sm data-active:font-semibold">

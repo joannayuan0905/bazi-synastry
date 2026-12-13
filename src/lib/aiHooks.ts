@@ -8,7 +8,7 @@ export const useAiConfig = () => useSyncExternalStore(aiConfigStore.subscribe, a
 export const AiSettingsContext = createContext<{ open: () => void }>({ open: () => {} })
 export const useOpenAiSettings = () => useContext(AiSettingsContext).open
 
-/** 卡片卸載或 target 改變時中止舊請求 */
+/** 卡片只是背景 job 的 view：卸載或 target 改變只換訂閱，不中止請求 */
 export function useAiReading(target: ReadingTarget | null) {
   const [ctrl] = useState(() => createReadingController())
   const state = useSyncExternalStore(ctrl.subscribe, ctrl.getState, ctrl.getState)

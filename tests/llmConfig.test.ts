@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computeChart } from '../src/lib/bazi'
 import { buildHttpRequest } from '../src/lib/llmClient'
+import { AI_CACHE_KEY, createReadingCache, localBackend } from '../src/lib/llmCache'
 import {
   AI_CONFIG_KEY,
   MAX_TOKENS_MAX,
@@ -283,6 +284,27 @@ describe('Key 不外洩（R-2 Eva 測項：全文搜尋 0 筆）', () => {
     for (const o of outputs) {
       expect(o).not.toContain(SECRET)
       expect(o).not.toMatch(/maxTokens|32768|thinkingEffort|apiKey|provider|bazi\.ai/)
+    }
+  })
+  it('AI 解盤快取 bazi.ai.cache.v1 不進分享連結、盲測連結、JSON 備份、已存報告', async () => {
+    const ls = createFakeLocalStorage()
+    saveConfig({ ...defaultConfig('openrouter'), apiKey: SECRET }, ls)
+    await createReadingCache(localBackend(() => ls)).put({ key: 'k', scope: 's', text: '機密解盤全文', provider: 'openrouter', model: 'm', createdAt: 1 })
+    expect(Object.keys(ls.dump()).sort()).toEqual([AI_CACHE_KEY, AI_CONFIG_KEY].sort())
+    expect(ls.getItem(AI_CACHE_KEY)).not.toContain(SECRET)
+    vi.stubGlobal('localStorage', ls)
+    const share = buildShareUrl({ mode: 'pair', year: 2026, people: people.slice(0, 2) }, 'https://x.test/#old')
+    const outputs = [
+      exportJson(people),
+      share,
+      base64UrlDecode(share.split('#s=')[1]),
+      base64UrlDecode(encodeShare({ mode: 'group', year: 2026, people })),
+      base64UrlDecode(buildBlindUrl(people[0], 'https://x.test/').split('#blind=')[1]),
+      JSON.stringify(createReport({ name: 'r', note: '', mode: 'pair', year: 2026, people: people.slice(0, 2), score: 60, summary: [] })),
+    ]
+    for (const o of outputs) {
+      expect(o).not.toContain(AI_CACHE_KEY)
+      expect(o).not.toContain('機密解盤全文')
     }
   })
   it('Prompt（站內呼叫與一鍵複製）永遠不含 Key', () => {

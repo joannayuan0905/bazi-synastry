@@ -72,7 +72,7 @@ export function SingleView({ person, self, tags }: { person: PersonRef; self?: {
         </div>
       </div>
 
-      <AiReadingCard key={scope} title="AI 深度解盤・本命" action="AI 深度解盤" request={request} scope={scope} keyTags={keyTags} />
+      <AiReadingCard key={scope} title="AI 深度解盤・本命" action="AI 深度解盤" names={[person.name]} request={request} scope={scope} keyTags={keyTags} />
 
       <Fold testId="personality-fold" summary="規則版性格速寫（簡版，僅供對照）">
         <PersonalityCard chart={chart} />

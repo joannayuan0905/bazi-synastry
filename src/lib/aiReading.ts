@@ -1,18 +1,22 @@
 /**
- * 一張 AI 解盤卡片的狀態機（不依賴 React，方便單元測試）。
- * - 換對象／換視角／換模型：setTarget 立即中止舊請求，畫面清空後再讀快取
- * - 串流文字與快取寫入前，雙重確認 requestId 仍是目前請求、cacheKey 仍是目前對象
- * - 只有完整生成（streamChat resolve）才寫快取；停止、錯誤只留在畫面
- * - 停止鈕與生成鈕同位置：開始後 STOP_COOLDOWN_MS 內的停止一律忽略，避免雙擊把剛送出的請求取消
+ * AI 解盤卡片的狀態機（不依賴 React，方便單元測試）。
+ * - 生成是 module-level 背景任務：每個 cacheKey 一個 job，換對象／換分頁／換視角／卸載都不中止
+ * - setTarget／dispose 只把畫面從舊 key 的 job 解除、改讀新 key 自己的狀態，不會串字
+ * - 只有完整生成（streamChat resolve）才寫快取，就算當下沒有卡片掛載；停止、錯誤只留在畫面
+ * - 快取寫入的真實結果記在 meta.saved，兩層都寫失敗時畫面提示使用者自行保存
+ * - 沒有精確 key 的快取時，顯示同 scope＋同視角最新的一筆（換模型／進階設定不隱藏舊解盤）；進行中的 job 永遠優先
+ * - 停止鈕與生成鈕同位置：job 開始後 STOP_COOLDOWN_MS 內的停止一律忽略，避免雙擊把剛送出的請求取消
  */
-import { LlmError, createRequestGate, streamChat, type LlmErrorKind, type RequestGate } from './llmClient'
-import { readingCache, type CachedReading, type ReadingCache } from './llmCache'
-import type { AiConfig, ProviderId } from './llmConfig'
+import { LlmError, streamChat, type LlmErrorKind } from './llmClient'
+import { readingCache, type ReadingCache } from './llmCache'
+import { aiConfigStore, type AiConfig, type ProviderId } from './llmConfig'
 import type { PromptRequest } from './prompt'
+import type { LensId } from './relationshipLens'
 
 export interface ReadingTarget {
   key: string
   scope: string
+  lens?: LensId
   config: AiConfig
   request: PromptRequest
 }
@@ -25,14 +29,14 @@ export interface ReadingState {
   text: string
   /** 串流中且已過停止冷卻期 */
   stopReady?: boolean
-  meta?: { provider: ProviderId; model: string; createdAt: number; fromCache: boolean }
+  /** saved：完整生成後是否真的存進本機快取（寫入中為 undefined） */
+  meta?: { provider: ProviderId; model: string; createdAt: number; fromCache: boolean; saved?: boolean }
   error?: { kind: LlmErrorKind; message: string; detail?: string }
 }
 
 export interface ControllerDeps {
   cache?: ReadingCache
   stream?: typeof streamChat
-  gate?: RequestGate
   now?: () => number
 }
 
@@ -40,27 +44,154 @@ export const STOP_COOLDOWN_MS = 400
 
 const IDLE: ReadingState = { phase: 'idle', key: null, text: '' }
 
+/* ───────────── 背景任務 ───────────── */
+
+interface ActiveJob {
+  key: string
+  scope: string
+  lens?: LensId
+  ctrl: AbortController
+  text: string
+  startedAt: number
+  status: 'streaming' | 'done' | 'error' | 'aborted'
+  stopReady: boolean
+  cooldown: ReturnType<typeof setTimeout>
+  error?: ReadingState['error']
+  saved?: boolean
+  meta: { provider: ProviderId; model: string; createdAt: number }
+  subscribers: Set<() => void>
+}
+
+/** 每個 cacheKey 同時最多一個 job（同 key 的 in-flight lock）；不同 key 可並行 */
+const jobs = new Map<string, ActiveJob>()
+
+const notify = (job: ActiveJob) => job.subscribers.forEach((l) => l())
+
+/** 停止／錯誤的 job 被畫面讀到後就從 Map 移除，切走再回來改讀快取 */
+function settle(job: ActiveJob) {
+  if ((job.status === 'error' || job.status === 'aborted') && job.subscribers.size > 0 && jobs.get(job.key) === job) jobs.delete(job.key)
+}
+
+function abortJob(job: ActiveJob) {
+  if (job.status !== 'streaming') return
+  job.status = 'aborted'
+  clearTimeout(job.cooldown)
+  job.ctrl.abort()
+  notify(job)
+  settle(job)
+}
+
+/** 中止所有進行中的 job（清除 API Key 時呼叫） */
+export function abortAllActiveJobs() {
+  jobs.forEach(abortJob)
+}
+
+aiConfigStore.onClearKey(abortAllActiveJobs)
+
+export function resetActiveJobsForTests() {
+  jobs.forEach((job) => {
+    job.subscribers.clear()
+    abortJob(job)
+  })
+  jobs.clear()
+}
+
+function startJob(t: ReadingTarget, cache: ReadingCache, stream: typeof streamChat, now: () => number): ActiveJob {
+  const startedAt = now()
+  const job: ActiveJob = {
+    key: t.key,
+    scope: t.scope,
+    lens: t.lens,
+    ctrl: new AbortController(),
+    text: '',
+    startedAt,
+    status: 'streaming',
+    stopReady: false,
+    cooldown: setTimeout(() => {
+      job.stopReady = true
+      notify(job)
+    }, STOP_COOLDOWN_MS),
+    meta: { provider: t.config.provider, model: t.config.model, createdAt: startedAt },
+    subscribers: new Set(),
+  }
+  jobs.set(t.key, job)
+  void stream(t.config, t.request, {
+    signal: job.ctrl.signal,
+    onText: (full) => {
+      if (job.status !== 'streaming') return
+      job.text = full
+      notify(job)
+    },
+  }).then(
+    (res) => {
+      if (job.status !== 'streaming') return
+      clearTimeout(job.cooldown)
+      job.status = 'done'
+      job.text = res.text
+      job.meta.createdAt = now()
+      notify(job)
+      void cache.put({ key: job.key, scope: job.scope, lens: job.lens, text: res.text, ...job.meta }).then((ok) => {
+        job.saved = ok
+        notify(job)
+        if (ok && jobs.get(job.key) === job) jobs.delete(job.key)
+      })
+    },
+    (e: unknown) => {
+      if (job.status !== 'streaming') return
+      clearTimeout(job.cooldown)
+      const err = e instanceof LlmError ? e : new LlmError('network')
+      job.status = 'error'
+      job.error = { kind: err.kind, message: err.message, detail: err.detail }
+      notify(job)
+      settle(job)
+    },
+  )
+  return job
+}
+
+const PHASE: Record<ActiveJob['status'], ReadingPhase> = { streaming: 'streaming', done: 'done', error: 'error', aborted: 'stopped' }
+
+const fromJob = (job: ActiveJob): ReadingState => ({
+  phase: PHASE[job.status],
+  key: job.key,
+  text: job.text,
+  ...(job.status === 'streaming' && { stopReady: job.stopReady }),
+  meta: { ...job.meta, fromCache: false, saved: job.saved },
+  ...(job.error && { error: job.error }),
+})
+
+/* ───────────── 卡片 view ───────────── */
+
 export function createReadingController(deps: ControllerDeps = {}) {
   const cache = deps.cache ?? readingCache
   const stream = deps.stream ?? streamChat
-  const gate = deps.gate ?? createRequestGate()
   const now = deps.now ?? (() => Date.now())
   let target: ReadingTarget | null = null
   let state: ReadingState = IDLE
-  let startedAt = 0
+  let job: ActiveJob | null = null
   const listeners = new Set<() => void>()
   const set = (s: ReadingState) => {
     state = s
     listeners.forEach((l) => l())
   }
   const isTarget = (key: string) => target?.key === key
+  const onJob = () => job && set(fromJob(job))
 
-  const fromEntry = (e: CachedReading, fromCache: boolean): ReadingState => ({
-    phase: 'done',
-    key: e.key,
-    text: e.text,
-    meta: { provider: e.provider, model: e.model, createdAt: e.createdAt, fromCache },
-  })
+  const attach = (j: ActiveJob) => {
+    detach()
+    job = j
+    j.subscribers.add(onJob)
+    set(fromJob(j))
+    settle(j)
+  }
+  const detach = () => {
+    job?.subscribers.delete(onJob)
+    job = null
+  }
+  const streamingJob = () => {
+    const j = target && jobs.get(target.key)
+    return j?.status === 'streaming' ? j : null
+  }
 
   return {
     getState: () => state,
@@ -69,7 +200,7 @@ export function createReadingController(deps: ControllerDeps = {}) {
       return () => void listeners.delete(l)
     },
     get busy() {
-      return gate.busy
+      return streamingJob() !== null
     },
 
     setTarget(t: ReadingTarget | null) {
@@ -77,68 +208,53 @@ export function createReadingController(deps: ControllerDeps = {}) {
         target = t
         return
       }
-      gate.abort()
+      detach()
       target = t
       if (!t) return set(IDLE)
+      const running = jobs.get(t.key)
+      if (running) return attach(running)
       set({ phase: 'checking', key: t.key, text: '' })
-      void cache.get(t.key).then((hit) => {
-        if (!isTarget(t.key) || state.phase !== 'checking') return
-        set(hit ? fromEntry(hit, true) : { phase: 'idle', key: t.key, text: '' })
-      })
+      void cache
+        .get(t.key)
+        .then((hit) => hit ?? cache.getLatest(t.scope, t.lens))
+        .then((hit) => {
+          if (!isTarget(t.key) || state.phase !== 'checking') return
+          set(
+            hit
+              ? { phase: 'done', key: t.key, text: hit.text, meta: { provider: hit.provider, model: hit.model, createdAt: hit.createdAt, fromCache: true, saved: true } }
+              : { phase: 'idle', key: t.key, text: '' },
+          )
+        })
     },
 
-    /** 回傳是否真的發出請求（進行中不會） */
+    /** 回傳是否真的發出請求（同 key 進行中不會） */
     generate(): boolean {
-      const t = target
-      if (!t) return false
-      const g = gate.begin()
-      if (!g) return false
-      const current = () => gate.isCurrent(g.id) && isTarget(t.key)
-      startedAt = now()
-      set({ phase: 'streaming', key: t.key, text: '', meta: { provider: t.config.provider, model: t.config.model, createdAt: startedAt, fromCache: false } })
-      setTimeout(() => {
-        if (current()) set({ ...state, stopReady: true })
-      }, STOP_COOLDOWN_MS)
-      void stream(t.config, t.request, {
-        signal: g.signal,
-        onText: (full) => {
-          if (current()) set({ ...state, text: full })
-        },
-      }).then(
-        (res) => {
-          if (!current()) return
-          gate.end(g.id)
-          const entry: CachedReading = { key: t.key, scope: t.scope, text: res.text, provider: t.config.provider, model: t.config.model, createdAt: now() }
-          set(fromEntry(entry, false))
-          void cache.put(entry)
-        },
-        (e: unknown) => {
-          if (!current()) return
-          gate.end(g.id)
-          const err = e instanceof LlmError ? e : new LlmError('network')
-          set({ ...state, phase: 'error', error: { kind: err.kind, message: err.message, detail: err.detail } })
-        },
-      )
+      if (!target || streamingJob()) return false
+      attach(startJob(target, cache, stream, now))
       return true
     },
 
-    /** 停止生成：半截文字留在畫面、標示未儲存；冷卻期內忽略 */
+    /** 停止生成：只中止目前 key 的 job，半截文字留在畫面、標示未儲存；冷卻期內忽略 */
     stop() {
-      if (!gate.busy || now() - startedAt < STOP_COOLDOWN_MS) return
-      gate.abort()
-      set({ ...state, phase: 'stopped' })
+      const j = streamingJob()
+      if (!j || now() - j.startedAt < STOP_COOLDOWN_MS) return
+      abortJob(j)
     },
 
     async clearScope(): Promise<number> {
       const t = target
-      if (!t || gate.busy) return 0
+      if (!t || [...jobs.values()].some((j) => j.scope === t.scope && j.status === 'streaming')) return 0
       const n = await cache.clearScope(t.scope)
-      if (isTarget(t.key)) set({ phase: 'idle', key: t.key, text: '' })
+      jobs.forEach((j) => j.scope === t.scope && jobs.delete(j.key))
+      if (isTarget(t.key)) {
+        detach()
+        set({ phase: 'idle', key: t.key, text: '' })
+      }
       return n
     },
 
     dispose() {
-      gate.abort()
+      detach()
       target = null
     },
   }

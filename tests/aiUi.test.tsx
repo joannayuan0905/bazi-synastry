@@ -5,12 +5,13 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AiReadingCard } from '../src/components/AiReadingCard'
+import { AiReadingCard, ResultTools, Status } from '../src/components/AiReadingCard'
 import { AdvancedFields, AdvancedSettings, AiStatusLabel, MaxTokensField, ThinkingEffortField } from '../src/components/AiSettings'
 import { PairView } from '../src/components/PairView'
 import { SafeMarkdown } from '../src/components/SafeMarkdown'
 import { SingleView } from '../src/components/SingleView'
 import { computeChart } from '../src/lib/bazi'
+import type { ReadingState } from '../src/lib/aiReading'
 import { PROVIDER_IDS, defaultConfig } from '../src/lib/llmConfig'
 import { parseInline, parseMarkdown } from '../src/lib/markdown'
 import { SAMPLE_PEOPLE, toBirthInput } from '../src/lib/people'
@@ -76,12 +77,54 @@ describe('雙人頁：4 視角 AI 深度合盤', () => {
 
 describe('AiReadingCard／狀態標籤', () => {
   it('卡片 data-mode 與 request 一致', () => {
-    const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" request={singleRequest(refs[0])} scope="s" keyTags={[]} />)
+    const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" names={[refs[0].name]} request={singleRequest(refs[0])} scope="s" keyTags={[]} />)
     expect(h).toContain('data-mode="single"')
     expect(h).toContain('data-phase="idle"')
   })
   it('頁首狀態燈：未設定', () => {
     expect(renderToStaticMarkup(<AiStatusLabel />)).toContain('未設定')
+  })
+})
+
+describe('AI 卡片：存檔狀態與複製／下載', () => {
+  const done = (meta: Partial<NonNullable<ReadingState['meta']>> = {}): ReadingState => ({
+    phase: 'done',
+    key: 'k',
+    text: '## 一\n全文',
+    meta: { provider: 'gemini', model: 'gemini-2.5-pro', createdAt: Date.UTC(2026, 11, 13, 4, 5), fromCache: false, ...meta },
+  })
+  const status = (s: ReadingState) => renderToStaticMarkup(<Status s={s} onRetry={noop} />)
+  const tools = (s: ReadingState) => renderToStaticMarkup(<ResultTools s={s} names={['小安']} />)
+
+  it('實際存成功才顯示「已存入本機快取」；寫入中不宣稱已存', () => {
+    expect(status(done({ saved: true }))).toContain('已生成並存入本機快取')
+    expect(status(done())).not.toContain('已生成並存入本機快取')
+    expect(status(done())).not.toContain('ai-save-failed')
+  })
+  it('兩層都失敗：明確提示先複製或下載 .md', () => {
+    const h = status(done({ saved: false }))
+    expect(h).not.toContain('存入本機快取・')
+    expect(h).toMatch(/role="alert"[^>]*data-testid="ai-save-failed"[^>]*>未能存入本機快取，建議先複製或下載 \.md 保存</)
+  })
+  it('回退命中的舊解盤：meta 顯示該筆實際的 provider、model、時間', () => {
+    const h = status(done({ fromCache: true, provider: 'anthropic', model: 'claude-opus-5-5' }))
+    expect(h).toContain('快取結果')
+    expect(h).toContain('Anthropic Claude claude-opus-5-5')
+    expect(h).toContain('2026/12/13')
+  })
+  it('完成或快取載入時才出現「複製解盤」「下載 .md」', () => {
+    for (const s of [done(), done({ fromCache: true }), done({ saved: false })]) {
+      const h = tools(s)
+      expect(h).toContain('data-testid="ai-copy-reading"')
+      expect(h).toContain('複製解盤')
+      expect(h).toContain('data-testid="ai-download-md"')
+      expect(h).toContain('下載 .md')
+    }
+    for (const phase of ['idle', 'checking', 'streaming', 'stopped', 'error'] as const) expect(tools({ ...done(), phase })).toBe('')
+  })
+  it('未設定 Key 的卡片沒有複製／下載按鈕', () => {
+    const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" names={['小安']} request={singleRequest(refs[0])} scope="s" keyTags={[]} />)
+    expect(h).not.toMatch(/ai-copy-reading|ai-download-md/)
   })
 })
 

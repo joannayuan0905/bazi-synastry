@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Copy, KeyRound, RefreshCw, Sparkles, Square, Trash2 } from 'lucide-react'
+import { Copy, Download, KeyRound, RefreshCw, Sparkles, Square, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAiConfig, useAiReading, useOpenAiSettings } from '@/lib/aiHooks'
 import type { ReadingState } from '@/lib/aiReading'
@@ -7,6 +7,7 @@ import { readingKey } from '@/lib/llmCache'
 import { PROVIDERS, isReady, modelShortName } from '@/lib/llmConfig'
 import type { KeyTag } from '@/lib/llmPayload'
 import { promptText, type PromptRequest } from '@/lib/prompt'
+import { readingFileName, readingMarkdown, type ReadingExport } from '@/lib/readingExport'
 import type { LensId } from '@/lib/relationshipLens'
 import { toast } from '@/lib/toast'
 import { Panel, copyText } from './shared'
@@ -31,15 +32,22 @@ export function CopyProPromptButton({ request, variant = 'outline' }: { request:
   )
 }
 
-function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
+export function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
   const meta = s.meta
   if (s.phase === 'checking') return <p className="text-xs text-muted-foreground">讀取本機快取…</p>
   if (s.phase === 'streaming') return <p role="status" className="text-xs text-muted-foreground">生成中・{meta && modelShortName(meta.model)}</p>
   if (s.phase === 'done' && meta)
     return (
-      <p data-testid="ai-meta" className="text-xs text-muted-foreground">
-        {meta.fromCache ? '快取結果' : '已生成並存入本機快取'}・{fmtTime(meta.createdAt)}・{PROVIDERS[meta.provider].label} {meta.model}
-      </p>
+      <>
+        <p data-testid="ai-meta" className="text-xs text-muted-foreground">
+          {meta.fromCache ? '快取結果' : meta.saved ? '已生成並存入本機快取' : meta.saved === false ? '已生成' : '已生成，存入本機快取中…'}・{fmtTime(meta.createdAt)}・{PROVIDERS[meta.provider].label} {meta.model}
+        </p>
+        {meta.saved === false && (
+          <p role="alert" data-testid="ai-save-failed" className="mt-1 border-l-2 border-foreground/60 pl-3 text-sm font-medium">
+            未能存入本機快取，建議先複製或下載 .md 保存
+          </p>
+        )}
+      </>
     )
   if (s.phase === 'stopped' || s.phase === 'error')
     return (
@@ -55,6 +63,39 @@ function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
   return null
 }
 
+/** 有完整結果（剛生成或快取載入）時才出現：複製全文、下載 .md */
+export function ResultTools({ s, names, lens }: { s: ReadingState; names: string[]; lens?: LensId }) {
+  if (s.phase !== 'done' || !s.meta) return null
+  const r: ReadingExport = { names, lens, provider: s.meta.provider, model: s.meta.model, createdAt: s.meta.createdAt, text: s.text }
+  const download = () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([readingMarkdown(r)], { type: 'text/markdown;charset=utf-8' }))
+    a.download = readingFileName(r)
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  return (
+    <>
+      <Button
+        variant="outline"
+        data-testid="ai-copy-reading"
+        className="gap-1.5"
+        onClick={async () => {
+          await copyText(readingMarkdown(r))
+          toast.success('已複製解盤')
+        }}
+      >
+        <Copy className="size-3.5" />
+        複製解盤
+      </Button>
+      <Button variant="outline" data-testid="ai-download-md" className="gap-1.5" onClick={download}>
+        <Download className="size-3.5" />
+        下載 .md
+      </Button>
+    </>
+  )
+}
+
 /**
  * AI 深度解盤卡片（單人／雙人共用）。
  * 未設定 Key：客觀關鍵標籤＋一鍵複製 Prompt＋設定 Key；已設定：串流、停止、重新生成、快取標示。
@@ -62,6 +103,7 @@ function Status({ s, onRetry }: { s: ReadingState; onRetry: () => void }) {
 export function AiReadingCard({
   title,
   action,
+  names,
   request,
   scope,
   lens,
@@ -69,6 +111,8 @@ export function AiReadingCard({
 }: {
   title: string
   action: string
+  /** 對象姓名（下載檔名與 .md 標題用） */
+  names: string[]
   request: PromptRequest
   scope: string
   lens?: LensId
@@ -78,7 +122,7 @@ export function AiReadingCard({
   const openSettings = useOpenAiSettings()
   const ready = isReady(config)
   const target = useMemo(
-    () => (ready ? { key: readingKey({ scope, lens, provider: config.provider, model: config.model, request }), scope, config, request } : null),
+    () => (ready ? { key: readingKey({ scope, lens, provider: config.provider, model: config.model, request }), scope, lens, config, request } : null),
     [ready, scope, lens, config, request],
   )
   const { state, ctrl } = useAiReading(target)
@@ -130,6 +174,7 @@ export function AiReadingCard({
                 {hasResult ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}
                 {hasResult ? '重新生成' : action}
               </Button>
+              <ResultTools s={state} names={names} lens={lens} />
               <CopyProPromptButton request={request} />
               {hasResult && (
                 <Button variant="ghost" data-testid="ai-clear-cache" className="gap-1.5 text-muted-foreground" onClick={clear}>

@@ -208,6 +208,7 @@ export function clearKey(c: AiConfig, storage = defaultStorage()): AiConfig {
 
 let current: AiConfig | null = null
 const listeners = new Set<() => void>()
+const clearKeyHooks = new Set<() => void>()
 
 export const aiConfigStore = {
   get(): AiConfig {
@@ -219,7 +220,12 @@ export const aiConfigStore = {
   },
   clearKey() {
     current = clearKey(aiConfigStore.get())
+    clearKeyHooks.forEach((h) => h())
     listeners.forEach((l) => l())
+  },
+  /** 清除 Key 時要做的事（aiReading 註冊中止所有背景解盤，避免循環相依） */
+  onClearKey(h: () => void) {
+    clearKeyHooks.add(h)
   },
   subscribe(l: () => void) {
     listeners.add(l)
