@@ -17,6 +17,8 @@ export interface ReadingTarget {
   key: string
   scope: string
   lens?: LensId
+  /** 單人三區的篇別；雙人為 undefined */
+  slot?: string
   config: AiConfig
   request: PromptRequest
 }
@@ -30,7 +32,8 @@ export interface ReadingState {
   /** 串流中且已過停止冷卻期 */
   stopReady?: boolean
   /** saved：完整生成後是否真的存進本機快取（寫入中為 undefined） */
-  meta?: { provider: ProviderId; model: string; createdAt: number; fromCache: boolean; saved?: boolean }
+  /** fallback：精確 key 未命中，顯示的是同篇較早（或舊模型）的結果 */
+  meta?: { provider: ProviderId; model: string; createdAt: number; fromCache: boolean; saved?: boolean; fallback?: boolean }
   error?: { kind: LlmErrorKind; message: string; detail?: string }
 }
 
@@ -50,6 +53,7 @@ interface ActiveJob {
   key: string
   scope: string
   lens?: LensId
+  slot?: string
   ctrl: AbortController
   text: string
   startedAt: number
@@ -102,6 +106,7 @@ function startJob(t: ReadingTarget, cache: ReadingCache, stream: typeof streamCh
     key: t.key,
     scope: t.scope,
     lens: t.lens,
+    slot: t.slot,
     ctrl: new AbortController(),
     text: '',
     startedAt,
@@ -130,7 +135,7 @@ function startJob(t: ReadingTarget, cache: ReadingCache, stream: typeof streamCh
       job.text = res.text
       job.meta.createdAt = now()
       notify(job)
-      void cache.put({ key: job.key, scope: job.scope, lens: job.lens, text: res.text, ...job.meta }).then((ok) => {
+      void cache.put({ key: job.key, scope: job.scope, lens: job.lens, slot: job.slot, text: res.text, ...job.meta }).then((ok) => {
         job.saved = ok
         notify(job)
         if (ok && jobs.get(job.key) === job) jobs.delete(job.key)
@@ -216,12 +221,17 @@ export function createReadingController(deps: ControllerDeps = {}) {
       set({ phase: 'checking', key: t.key, text: '' })
       void cache
         .get(t.key)
-        .then((hit) => hit ?? cache.getLatest(t.scope, t.lens))
+        .then((hit) => hit ?? cache.getLatest(t.scope, t.lens, t.slot))
         .then((hit) => {
           if (!isTarget(t.key) || state.phase !== 'checking') return
           set(
             hit
-              ? { phase: 'done', key: t.key, text: hit.text, meta: { provider: hit.provider, model: hit.model, createdAt: hit.createdAt, fromCache: true, saved: true } }
+              ? {
+                  phase: 'done',
+                  key: t.key,
+                  text: hit.text,
+                  meta: { provider: hit.provider, model: hit.model, createdAt: hit.createdAt, fromCache: true, saved: true, ...(hit.key !== t.key && { fallback: true }) },
+                }
               : { phase: 'idle', key: t.key, text: '' },
           )
         })
@@ -246,6 +256,22 @@ export function createReadingController(deps: ControllerDeps = {}) {
       if (!t || [...jobs.values()].some((j) => j.scope === t.scope && j.status === 'streaming')) return 0
       const n = await cache.clearScope(t.scope)
       jobs.forEach((j) => j.scope === t.scope && jobs.delete(j.key))
+      if (isTarget(t.key)) {
+        detach()
+        set({ phase: 'idle', key: t.key, text: '' })
+      }
+      return n
+    },
+
+    /** 只清目前這一篇（同 scope＋同 slot）；同一篇有生成中的 job 時拒絕 */
+    async clearSlot(): Promise<number> {
+      const t = target
+      if (!t || t.slot === undefined) return 0
+      const slot = t.slot
+      const same = (j: ActiveJob) => j.scope === t.scope && j.slot === slot
+      if ([...jobs.values()].some((j) => same(j) && j.status === 'streaming')) return 0
+      const n = await cache.clearSlot(t.scope, slot)
+      jobs.forEach((j) => same(j) && jobs.delete(j.key))
       if (isTarget(t.key)) {
         detach()
         set({ phase: 'idle', key: t.key, text: '' })

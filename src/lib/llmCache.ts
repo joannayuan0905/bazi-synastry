@@ -6,7 +6,7 @@
 import type { Chart } from './bazi'
 import { AI_STORE, withStore } from './idb'
 import type { ProviderId } from './llmConfig'
-import { chartData } from './llmPayload'
+import { chartData, natalChartData } from './llmPayload'
 import { PROMPT_VERSION, type PromptRequest } from './prompt'
 import type { LensId } from './relationshipLens'
 
@@ -16,6 +16,8 @@ export interface CachedReading {
   scope: string
   /** 雙人視角；單人為 undefined。與 scope 合起來是「同一張卡片」，換模型時用來找舊解盤 */
   lens?: LensId
+  /** 單人三區的篇別（natal／dayun:…／liunian:…）；雙人為 undefined */
+  slot?: string
   text: string
   provider: ProviderId
   model: string
@@ -48,12 +50,24 @@ export const stableHash = (s: string) => cyrb53(s, 1) + cyrb53(s, 2)
 /** 命盤指紋：由排盤結果（四柱、五行、喜用、大運、當年流年）算出，生辰改了就換 */
 export const chartFingerprint = (charts: Chart[]) => stableHash(JSON.stringify(charts.map(chartData)))
 
+/**
+ * 單人本命指紋：只看本命資料，不含當年流年與目前大運（跨年、換大運都不讓三區快取失效）。
+ * 雙人 chartFingerprint 不動。
+ */
+export function natalFingerprint(c: Chart): string {
+  const d = natalChartData(c)
+  return stableHash(JSON.stringify({ ...d, luck: { ...d.luck, currentStep: null } }))
+}
+
+/** 單人三區共用的 scope */
+export const singleScope = (c: Chart) => `single:${natalFingerprint(c)}`
+
 export function readingScope(mode: PromptRequest['mode'], charts: Chart[]): string {
   return `${mode}:${chartFingerprint(charts)}`
 }
 
-export function readingKey(p: { scope: string; lens?: LensId; provider: ProviderId; model: string; request: PromptRequest }): string {
-  return [PROMPT_VERSION, p.scope, p.lens ?? '-', p.provider, p.model, stableHash(`${p.request.system}\n${p.request.user}`)].join('|')
+export function readingKey(p: { scope: string; lens?: LensId; slot?: string; provider: ProviderId; model: string; request: PromptRequest }): string {
+  return [PROMPT_VERSION, p.scope, p.lens ?? '-', p.slot ?? '-', p.provider, p.model, stableHash(`${p.request.system}\n${p.request.user}`)].join('|')
 }
 
 export const idbBackend: CacheBackend = {
@@ -132,9 +146,9 @@ export function createReadingCache(...given: CacheBackend[]) {
       }
       return null
     },
-    /** 同 scope＋同視角最新的一筆，不論 provider／模型／進階設定 */
-    async getLatest(scope: string, lens?: LensId): Promise<CachedReading | null> {
-      const hits = (await listAll()).filter((e) => e.scope === scope && e.lens === lens)
+    /** 同 scope＋同視角＋同篇別最新的一筆，不論 provider／模型／進階設定 */
+    async getLatest(scope: string, lens?: LensId, slot?: string): Promise<CachedReading | null> {
+      const hits = (await listAll()).filter((e) => e.scope === scope && e.lens === lens && e.slot === slot)
       return hits.reduce<CachedReading | null>((best, e) => (!best || e.createdAt > best.createdAt ? e : best), null)
     },
     /** 只接受非空的完整結果；回傳是否真的寫進任一層 */
@@ -145,6 +159,12 @@ export function createReadingCache(...given: CacheBackend[]) {
     },
     async clearScope(scope: string): Promise<number> {
       const keys = new Set((await listAll()).filter((e) => e.scope === scope).map((e) => e.key))
+      for (const key of keys) await Promise.allSettled(layers.map((l) => l.delete(key)))
+      return keys.size
+    },
+    /** 只清同 scope 的同一篇（單人三區「清除這篇解盤」） */
+    async clearSlot(scope: string, slot: string): Promise<number> {
+      const keys = new Set((await listAll()).filter((e) => e.scope === scope && e.slot === slot).map((e) => e.key))
       for (const key of keys) await Promise.allSettled(layers.map((l) => l.delete(key)))
       return keys.size
     },
