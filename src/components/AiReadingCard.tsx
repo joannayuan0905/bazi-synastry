@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Copy, Download, KeyRound, RefreshCw, Settings2, Sparkles, Square, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAiConfig, useAiReading, useOpenAiSettings } from '@/lib/aiHooks'
@@ -54,9 +54,32 @@ export function CopyProPromptButton({
 
 export const TRUNCATED_TEXT = '輸出達到上限被截斷，內容不完整、未存入快取。請到設定調高輸出上限，或改用較高階模型後重新生成。'
 
+function waitedText(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  return sec < 60 ? `已等待 ${sec} 秒` : `已等待 ${Math.floor(sec / 60)} 分 ${String(sec % 60).padStart(2, '0')} 秒`
+}
+
+/** 已送出、還沒有正文：顯示思考中與每秒跳動的已等待時間（停止鈕在主鈕位置，隨時可按） */
+function Thinking({ since, model }: { since: number; model?: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  return (
+    <p role="status" data-testid="ai-thinking" className="text-xs text-muted-foreground">
+      模型思考中…{model && `・${modelShortName(model)}`}・
+      <span aria-hidden data-testid="ai-waited">
+        {waitedText(now - since)}
+      </span>
+    </p>
+  )
+}
+
 export function Status({ s, onRetry, onSettings, fallbackLabel }: { s: ReadingState; onRetry: () => void; onSettings?: () => void; fallbackLabel?: string }) {
   const meta = s.meta
   if (s.phase === 'checking') return <p className="text-xs text-muted-foreground">讀取本機快取…</p>
+  if (s.phase === 'streaming' && !s.text && meta) return <Thinking since={meta.createdAt} model={meta.model} />
   if (s.phase === 'streaming') return <p role="status" className="text-xs text-muted-foreground">生成中・{meta && modelShortName(meta.model)}</p>
   if (s.phase === 'done' && meta)
     return (
