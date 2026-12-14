@@ -22,7 +22,7 @@ export const ERROR_TEXT: Record<LlmErrorKind, string> = {
   'bad-request': '請求被拒絕，請確認模型 ID 是否正確、是否支援串流',
   server: 'AI 服務暫時異常，請稍後再試',
   network: '無法連線到 AI 服務（常見於網路中斷或端點不允許瀏覽器直連），請檢查網路後重試，或直接使用一鍵複製 Prompt',
-  timeout: '等候回應逾時（30 秒沒有收到內容），請檢查網路或換個模型再試',
+  timeout: '等候回應逾時（超過 10 分鐘沒有收到任何資料），請檢查網路後重試，或換個模型、調低思考強度再試',
   incomplete: '連線中斷，回應不完整，未儲存快取',
   empty: '模型沒有回傳任何內容，請換個模型再試',
   provider: 'AI 服務回報錯誤',
@@ -275,7 +275,8 @@ export function interpretEvent(format: WireFormat, ev: SseEvent): StreamDelta {
 
 /* ───────────── 串流呼叫 ───────────── */
 
-export const IDLE_TIMEOUT_MS = 30_000
+/** 思考型模型（Fable／Opus 等）可能好幾分鐘才吐第一個字，且期間不一定有 ping：首包與串流中閒置都容許 10 分鐘 */
+export const IDLE_TIMEOUT_MS = 600_000
 export const TEST_TIMEOUT_MS = 10_000
 
 export interface StreamOptions {
@@ -296,7 +297,7 @@ export const THINKING_EXHAUSTED = '模型思考耗盡輸出上限，未產出正
 const TRUNCATED = new Set(['max_tokens', 'MAX_TOKENS', 'length'])
 
 /**
- * 30 秒內沒收到任何資料就逾時（每收到一塊重新計時）。
+ * IDLE_TIMEOUT_MS 內沒收到任何資料就逾時：送出後、收到回應標頭、收到任何位元組（含思考、ping、keepalive 註解）都重新計時。
  * 正常結束才 resolve；被中止、斷線、沒有結束訊號一律拋 LlmError。
  */
 export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOptions = {}): Promise<StreamResult> {
@@ -333,6 +334,7 @@ export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOp
   arm()
   try {
     const res = await (opts.fetchImpl ?? fetch)(url, { ...init, signal: ctrl.signal })
+    arm()
     if (!res.ok) throw await httpError(res, cfg.apiKey)
     if (!res.body) throw new LlmError('incomplete')
     const reader = res.body.getReader()
