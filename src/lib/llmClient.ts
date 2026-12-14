@@ -2,12 +2,14 @@
  * 瀏覽器直連 LLM：fetch + ReadableStream 串流，統一解析 OpenAI 相容（OpenRouter、Ollama）、Gemini、Anthropic 三種 SSE。
  * 只有收到結束訊號（[DONE]／finishReason／message_stop）才算完整；錯誤一律轉成台灣繁中的 LlmError。
  */
-import { PROVIDERS, configIssue, normalizeBaseUrl, normalizeMaxTokens, normalizeThinkingEffort, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
+import { MAX_TOKENS_MAX, PROVIDERS, configIssue, normalizeBaseUrl, normalizeMaxTokens, normalizeThinkingEffort, type AiConfig, type ProviderId, type WireFormat } from './llmConfig'
 
 export interface ChatRequest {
   system: string
   user: string
   maxTokens: number
+  /** 單人三區深解的輸出下限（IA_SPEC §3.7 方案甲）；自訂端點不套用，雙人不帶 */
+  minOutputTokens?: number
 }
 
 export type LlmErrorKind = 'config' | 'auth' | 'rate' | 'endpoint' | 'bad-request' | 'server' | 'network' | 'timeout' | 'incomplete' | 'empty' | 'provider' | 'aborted'
@@ -100,11 +102,15 @@ const isAnthropic5 = (model: string) => /^claude-[a-z]+-5(-|$)/.test(model)
 
 const baseOf = (cfg: AiConfig) => (cfg.provider === 'custom' ? normalizeBaseUrl(cfg.baseUrl) ?? '' : PROVIDERS[cfg.provider].baseUrl)
 
-/** 輸出上限：測試連線用 req 的小值；解盤以使用者設定為準，沒有設定時思考型模型才補到 THINKING_MIN_TOKENS */
+/**
+ * 輸出上限：測試連線用 req 的小值；解盤以使用者設定為準，沒有設定時思考型模型才補到 THINKING_MIN_TOKENS。
+ * 單人三區帶 minOutputTokens 時再拉到至少該下限（上限 MAX_TOKENS_MAX）；自訂端點完全照使用者設定。
+ */
 function outputLimit(cfg: AiConfig, req: ChatRequest, thinks: boolean, test?: boolean): number {
   if (test) return req.maxTokens
-  if (cfg.maxTokens != null) return normalizeMaxTokens(cfg.maxTokens)
-  return thinks ? Math.max(req.maxTokens, THINKING_MIN_TOKENS) : req.maxTokens
+  const user = cfg.maxTokens != null ? normalizeMaxTokens(cfg.maxTokens) : thinks ? Math.max(req.maxTokens, THINKING_MIN_TOKENS) : req.maxTokens
+  if (cfg.provider === 'custom' || !req.minOutputTokens) return user
+  return Math.min(MAX_TOKENS_MAX, Math.max(user, req.minOutputTokens))
 }
 
 export function buildHttpRequest(cfg: AiConfig, req: ChatRequest, opts: { test?: boolean } = {}): HttpRequest {
@@ -281,6 +287,8 @@ export interface StreamOptions {
 
 export interface StreamResult {
   text: string
+  /** 正常結束但因達輸出上限被截斷（max_tokens／MAX_TOKENS／length）：內容不完整，不得寫入快取 */
+  truncated?: boolean
 }
 
 export const THINKING_EXHAUSTED = '模型思考耗盡輸出上限，未產出正文（已超出 max_tokens）'
@@ -348,7 +356,7 @@ export async function streamChat(cfg: AiConfig, req: ChatRequest, opts: StreamOp
       if (finishReason && TRUNCATED.has(finishReason)) throw new LlmError('empty', { message: THINKING_EXHAUSTED, detail })
       throw new LlmError('empty', { detail })
     }
-    return { text }
+    return { text, truncated: !!finishReason && TRUNCATED.has(finishReason) }
   } catch (e) {
     if (opts.signal?.aborted) throw new LlmError('aborted')
     if (timedOut) throw new LlmError('timeout')

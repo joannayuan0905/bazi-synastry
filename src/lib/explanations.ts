@@ -4,7 +4,7 @@
  */
 import type { PunishKind, RelationType } from './relations'
 import type { WuXing } from './rules'
-import { liuYueTitle, type PairMonth, type PairYear, type PersonTransit, type TransitHit } from './liunian'
+import { liuYueTitle, type PairMonth, type PairYear, type PersonTransit, type SingleMonth, type Tone, type TransitHit } from './liunian'
 import type { PairResult, RuleKey, ScoreItem } from './synastry'
 
 export interface Explanation {
@@ -313,6 +313,40 @@ export function monthAdvice(m: PairMonth): string {
   }
   const tone = m.tone === 'steady' && focusHits.length ? 'mixed' : m.tone
   return (parts.length ? `${parts.join('；')}。` : '') + TONE_ADVICE[tone]
+}
+
+/** 單人流月：月柱（工作環境）被引動時的單人版感受 */
+const SINGLE_MONTH_WORK_FEEL: Record<RelationType, string> = {
+  stemCombo: '和主管同事的合作比較好談',
+  stemClash: '工作上的想法容易被挑戰，先聽完再回應',
+  sixCombo: '職場往來變多，適合約人談合作',
+  halfTrine: '手上的專案比較推得動',
+  trine: '手上的專案比較推得動',
+  clash: '工作或作息容易臨時變動，行程多留空檔',
+  harm: '職場容易有小誤會，重要事項用文字確認',
+  punish: '工作要求和壓力變多，做不完的及早說明',
+}
+
+/** 單人流月結尾建議（單人語氣，不寫兩個人） */
+export const SINGLE_TONE_ADVICE: Record<Tone, string> = {
+  harmony: '這個月做事比較順，想推進的計畫或要談的事可以排在這段時間。',
+  steady: '節奏平穩，照原本的安排進行，維持固定作息就好。',
+  tension: '這個月容易被外務打亂，重要決定多留幾天確認，行程別排太滿。',
+}
+
+/** 單人流月白話建議（IA_SPEC §3.3）：先寫夫妻宮、月柱的引動，沒有再看喜忌，最後接調性建議 */
+export function singleMonthAdvice(m: SingleMonth): string {
+  const parts: string[] = []
+  for (const h of m.transit.hits) {
+    if (h.focus === '夫妻宮' && h.points !== 0) parts.push(`夫妻宮逢${h.relation.label}，${MONTH_FOCUS_FEEL[h.relation.type]}`)
+    else if (h.focus === '月柱') parts.push(`工作環境逢${h.relation.label}，${SINGLE_MONTH_WORK_FEEL[h.relation.type]}`)
+  }
+  if (!parts.length) {
+    const roles = m.transit.favor.map((f) => f.role)
+    if (roles.includes('用神')) parts.push('流月五行是你的用神，做事較順手')
+    else if (roles.includes('忌神')) parts.push('流月五行是你的忌神，重要決定可以多留一週緩衝')
+  }
+  return (parts.length ? `${parts.join('；')}。` : '') + SINGLE_TONE_ADVICE[m.tone]
 }
 
 /** 開頭一句：寫出兩人名字與具體做法（不寫「今年」，選到過去或未來年份也通順） */

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAiConfig, useIsDesktop } from '@/lib/aiHooks'
+import { MIN_OUTPUT_TOKENS } from '@/lib/rules'
 import { testConnection, LlmError } from '@/lib/llmClient'
 import {
   MAX_TOKENS_DEFAULT,
@@ -82,6 +83,9 @@ export function MaxTokensField({ value, onChange }: { value: number; onChange: (
       <p id="ai-max-tokens-help" className="text-xs leading-relaxed text-muted-foreground">
         思考型模型（如 Claude 5.x、Gemini 2.5 Pro）會把思考也算進上限，設太小可能沒有正文；預設 {MAX_TOKENS_DEFAULT}。
       </p>
+      <p data-testid="ai-min-tokens-note" className="text-xs leading-relaxed text-muted-foreground">
+        單人深解會自動提高到至少：本命／大運 {MIN_OUTPUT_TOKENS.natal.toLocaleString('en-US')}、流年 {MIN_OUTPUT_TOKENS.liunian.toLocaleString('en-US')}（自訂端點除外）
+      </p>
     </div>
   )
 }
@@ -146,6 +150,7 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
   const [cleared, setCleared] = useState(false)
   const info = PROVIDERS[draft.provider]
   const customModel = !info.models.includes(draft.model)
+  const modelHint = customModel ? undefined : info.modelInfo?.[draft.model]?.hint
   const issue = configIssue(draft)
   const set = (patch: Partial<AiConfig>) => {
     setDraft((d) => ({ ...d, ...patch }))
@@ -219,9 +224,21 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
           <Select value={customModel ? CUSTOM_MODEL : draft.model} onValueChange={(v) => set({ model: v === CUSTOM_MODEL ? '' : v })}>
             <SelectTrigger id={customModel ? undefined : 'ai-model'} className="w-full" aria-label="常用模型"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {info.models.map((m) => (
-                <SelectItem key={m} value={m}>{m}</SelectItem>
-              ))}
+              {info.models.map((m) => {
+                const mi = info.modelInfo?.[m]
+                return (
+                  <SelectItem key={m} value={m}>
+                    {mi ? (
+                      <>
+                        {mi.label}
+                        <span className="text-xs text-muted-foreground">{mi.tag}</span>
+                      </>
+                    ) : (
+                      m
+                    )}
+                  </SelectItem>
+                )
+              })}
               <SelectItem value={CUSTOM_MODEL}>自訂模型 ID…</SelectItem>
             </SelectContent>
           </Select>
@@ -229,6 +246,7 @@ function SettingsForm({ onDone }: { onDone: () => void }) {
         {customModel && (
           <Input id="ai-model" spellCheck={false} value={draft.model} placeholder="例如 llama3.1:8b" onChange={(e) => set({ model: e.target.value.trim() })} />
         )}
+        {modelHint && <p data-testid="ai-model-info" className="text-xs text-muted-foreground">{modelHint}</p>}
       </div>
 
       <AdvancedSettings config={draft} onChange={set} />

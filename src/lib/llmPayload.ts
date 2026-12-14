@@ -2,13 +2,16 @@
  * 餵給 LLM 的結構化命盤資料（站內 AI 解盤與一鍵複製 Prompt 共用）。
  * 全部由本機規則引擎產生、輸出確定；人物姓名與標籤只出現在 subjectMeta，命盤資料一律用「命主／甲方／乙方」代稱。
  */
-import { GAN_WUXING, PILLAR_LABEL, fmtLocal, ZHI_WUXING, type Chart, type PillarKey } from './bazi'
-import { liuNianGanZhi } from './liunian'
+import { GAN_WUXING, PILLAR_LABEL, currentLiuNianYear, fmtLocal, ZHI_WUXING, type Chart, type DaYunItem, type PillarKey } from './bazi'
+import { singleMonthAdvice } from './explanations'
+import { explainFortune, type FortuneReading } from './fortune'
+import { SINGLE_TONE_LABEL, liuNianGanZhi, liuYueAt, md, type GanZhi, type SingleYear } from './liunian'
 import { lensScore } from './lensView'
 import { LENS_LABEL, type LensId } from './relationshipLens'
 import { TRINES, branchRelations, mergeRelations, stemRelations, type Relation } from './relations'
 import { STRENGTH_THRESHOLDS, WU_XING, type WuXing } from './rules'
-import { analyzeStrength } from './strength'
+import { liuNianOf, yearGanZhi } from './yunSelection'
+import { analyzeStrength, strengthSummary, type FavorRole } from './strength'
 import { analyzePair, type PairResult, type PersonRef } from './synastry'
 
 export const META_NAME_MAX = 20
@@ -92,7 +95,7 @@ export function specialPatternHints(c: Chart): string[] {
   const clashes = rels.filter((r) => r.tone === 'tension' && r.label.includes('沖')).length
   const combos = rels.filter((r) => r.tone === 'harmony').length
   if (clashes >= MANY_CLASHES) hints.push(`原局有 ${clashes} 組沖，地支張力高，請結合宮位整體看互動。`)
-  if (combos >= MANY_COMBOS) hints.push(`原局有 ${combos} 組合，請確認化神是否成立，未成立就論合而不化。`)
+  if (combos >= MANY_COMBOS) hints.push(`原局有 ${combos} 組合，請逐組說明合住了誰、牽動哪個宮位，只論「合」。`)
   return hints
 }
 
@@ -137,10 +140,9 @@ export interface ChartData {
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
 
-export function chartData(c: Chart): ChartData {
+/** 不含 luck 的命盤資料（本命篇與雙人共用；不呼叫節氣表，任何年份都安全） */
+function chartCore(c: Chart): Omit<ChartData, 'luck'> {
   const s = analyzeStrength(c)
-  const yun = c.yun
-  const year = yun.currentYear
   const rels = natalRelations(c)
   return {
     gender: c.input.gender === 'male' ? '男' : '女',
@@ -180,9 +182,19 @@ export function chartData(c: Chart): ChartData {
       notes: s.notes,
     },
     specialPatternHints: specialPatternHints(c),
+  }
+}
+
+const startAgeText = (c: Chart) => `${c.yun.startYear} 年 ${c.yun.startMonth} 個月${c.yun.approximate ? '（時辰不明，估算）' : ''}`
+
+export function chartData(c: Chart): ChartData {
+  const yun = c.yun
+  const year = yun.currentYear
+  return {
+    ...chartCore(c),
     luck: {
       direction: yun.forward ? '順行' : '逆行',
-      startAge: `${yun.startYear} 年 ${yun.startMonth} 個月${yun.approximate ? '（時辰不明，估算）' : ''}`,
+      startAge: startAgeText(c),
       daYun: yun.daYun.slice(0, 8).map((d) => `${d.ganZhi}（${d.startAge} 歲起，${d.startYear}–${d.endYear}）`),
       currentDaYun: yun.current ? `${yun.current.ganZhi}（${yun.current.startYear}–${yun.current.endYear}）` : null,
       currentYear: { year, ganZhi: liuNianGanZhi(year).ganZhi },
@@ -201,6 +213,229 @@ export const PAIR_ALIAS = { a: '甲方', b: '乙方' } as const
 
 export function buildSinglePayload(p: PersonRef, tags: readonly string[] = []): SinglePayload {
   return { mode: 'single', subject: subjectMeta(SINGLE_ALIAS, p.name, tags), chart: chartData(p.chart) }
+}
+
+/* ───────────── 單人三區（IA_SPEC §3.2）：本命／大運／流年 ───────────── */
+
+/** 大運、流年兩篇共用的本命摘要：不帶推導過程 */
+export interface NatalBrief {
+  gender: '男' | '女'
+  timeKnown: boolean
+  dayMaster: string
+  pillars: PillarData[]
+  favorConclusion: string
+  favor: ChartData['strength']['favor']
+  natalRelations: ChartData['natalRelations']
+}
+
+export function natalBrief(c: Chart): NatalBrief {
+  const d = chartCore(c)
+  return {
+    gender: d.gender,
+    timeKnown: d.timeKnown,
+    dayMaster: d.dayMaster,
+    pillars: d.pillars,
+    favorConclusion: strengthSummary(analyzeStrength(c)),
+    favor: d.strength.favor,
+    natalRelations: d.natalRelations,
+  }
+}
+
+/** 喜忌角色：例如「金・用神」 */
+type FavorPair = { gan: string; zhi: string }
+const favorOf = (f: FortuneReading['favor']): FavorPair => ({ gan: `${f.gan.element}・${f.gan.role}`, zhi: `${f.zhi.element}・${f.zhi.role}` })
+const relationLines = (f: FortuneReading) => f.relations.map((r) => `${r.label}（${r.where}）`)
+
+export interface NatalDaYun {
+  ganZhi: string
+  startYear: number
+  endYear: number
+  startAge: number
+  ganTenGod: string
+  zhiTenGod: string
+  favor: { gan: FavorRole; zhi: FavorRole }
+  relations: string[]
+}
+
+/**
+ * 本命篇的命盤資料：同 ChartData，但 luck 只有一生各步大運，不帶當年流年、也不帶目前／選中的大運步
+ * （IA_SPEC 附錄 v1.1 選項 b：本命篇只跟命盤綁定，跨年、換大運都不改 Prompt）
+ */
+export type NatalChartData = Omit<ChartData, 'luck'> & {
+  luck: { direction: '順行' | '逆行'; startAge: string; daYun: NatalDaYun[] }
+}
+
+export const NATAL_DAYUN_STEPS = 9
+
+export function natalChartData(c: Chart): NatalChartData {
+  const steps = c.yun.daYun.slice(0, NATAL_DAYUN_STEPS)
+  return {
+    ...chartCore(c),
+    luck: {
+      direction: c.yun.forward ? '順行' : '逆行',
+      startAge: startAgeText(c),
+      daYun: steps.map((d) => {
+        const f = explainFortune(c, d.ganZhi, '大運')
+        return {
+          ganZhi: d.ganZhi,
+          startYear: d.startYear,
+          endYear: d.endYear,
+          startAge: d.startAge,
+          ganTenGod: f.ganTenGod,
+          zhiTenGod: f.zhiTenGod,
+          favor: { gan: f.favor.gan.role, zhi: f.favor.zhi.role },
+          relations: relationLines(f),
+        }
+      }),
+    },
+  }
+}
+
+/** 某組干支對另一組干支（大運、流年）的刑沖合害，只產生文字、不計分 */
+function relationsTo(gz: { gan: string; zhi: string }, other: string, label: string): string[] {
+  const [og, oz] = [...other]
+  const out = stemRelations(gz.gan, og).map((r) => `${r.label}（${label}干）`)
+  const m = mergeRelations(branchRelations(gz.zhi, oz), tonePoints)
+  if (m) out.push(`${m.relation.label}（${label}支）`)
+  return out
+}
+
+const splitGz = (ganZhi: string): GanZhi => ({ gan: ganZhi[0], zhi: ganZhi[1], ganZhi })
+
+export interface NatalPayload {
+  mode: 'single'
+  kind: 'natal'
+  subject: SubjectMeta
+  chart: NatalChartData
+}
+
+export function buildNatalPayload(p: PersonRef, tags: readonly string[] = []): NatalPayload {
+  return { mode: 'single', kind: 'natal', subject: subjectMeta(SINGLE_ALIAS, p.name, tags), chart: natalChartData(p.chart) }
+}
+
+export type DaYunTimeStatus = '過去' | '進行中' | '未來'
+
+export function daYunTimeStatus(c: Chart, d: DaYunItem): DaYunTimeStatus {
+  if (c.yun.current?.index === d.index) return '進行中'
+  return d.endYear < c.yun.currentYear ? '過去' : d.startYear > c.yun.currentYear ? '未來' : '進行中'
+}
+
+export interface DaYunPayload {
+  mode: 'single'
+  kind: 'dayun'
+  subject: SubjectMeta
+  natal: NatalBrief
+  target: { ganZhi: string; startYear: number; endYear: number; startAge: number; endAge: number; ganTenGod: string; zhiTenGod: string; favor: FavorPair; toneLabel: string }
+  relationsToNatal: string[]
+  prev: { ganZhi: string; startYear: number; favor: FavorPair } | null
+  next: { ganZhi: string; startYear: number; favor: FavorPair } | null
+  years: { year: number; ganZhi: string; ganTenGod: string; zhiTenGod: string; favor: FavorPair; relationsToNatal: string[]; relationsToDaYun: string[]; toneLabel: string }[]
+  timeStatus: DaYunTimeStatus
+}
+
+export function buildDaYunPayload(p: PersonRef, tags: readonly string[], d: DaYunItem): DaYunPayload {
+  const c = p.chart
+  const f = explainFortune(c, d.ganZhi, '大運')
+  const at = c.yun.daYun.findIndex((x) => x.index === d.index)
+  const neighbor = (x: DaYunItem | undefined) => (x ? { ganZhi: x.ganZhi, startYear: x.startYear, favor: favorOf(explainFortune(c, x.ganZhi, '大運').favor) } : null)
+  return {
+    mode: 'single',
+    kind: 'dayun',
+    subject: subjectMeta(SINGLE_ALIAS, p.name, tags),
+    natal: natalBrief(c),
+    target: { ganZhi: d.ganZhi, startYear: d.startYear, endYear: d.endYear, startAge: d.startAge, endAge: d.endAge, ganTenGod: f.ganTenGod, zhiTenGod: f.zhiTenGod, favor: favorOf(f.favor), toneLabel: f.toneLabel },
+    relationsToNatal: relationLines(f),
+    prev: neighbor(at > 0 ? c.yun.daYun[at - 1] : undefined),
+    next: neighbor(at >= 0 ? c.yun.daYun[at + 1] : undefined),
+    // 流年干支用 yearGanZhi（不受 1901–2099 查表範圍限制）
+    years: liuNianOf(d).map((l) => {
+      const y = explainFortune(c, l.ganZhi, '流年')
+      return {
+        year: l.year,
+        ganZhi: yearGanZhi(l.year),
+        ganTenGod: y.ganTenGod,
+        zhiTenGod: y.zhiTenGod,
+        favor: favorOf(y.favor),
+        relationsToNatal: relationLines(y),
+        relationsToDaYun: relationsTo(splitGz(l.ganZhi), d.ganZhi, '大運'),
+        toneLabel: y.toneLabel,
+      }
+    }),
+    timeStatus: daYunTimeStatus(c, d),
+  }
+}
+
+export type LiuNianTimeStatus = '過去' | '今年' | '未來'
+
+export interface LiuNianPayload {
+  mode: 'single'
+  kind: 'liunian'
+  subject: SubjectMeta
+  natal: NatalBrief
+  daYun: { ganZhi: string; startYear: number; endYear: number; ganTenGod: string; zhiTenGod: string; favor: FavorPair; toneLabel: string }
+  year: { year: number; ganZhi: string; age: number; ganTenGod: string; zhiTenGod: string; favor: FavorPair; liChun: string }
+  relations: { toNatal: string[]; toDaYun: string[] }
+  months: {
+    index: number
+    ganZhi: string
+    jie: string
+    start: string
+    end: string
+    ganTenGod: string
+    zhiTenGod: string
+    favor: { gan: FavorRole; zhi: FavorRole }
+    relationsToNatal: string[]
+    relationsToDaYun: string[]
+    relationsToYear: string[]
+    tone: string
+    ruleAdvice: string
+  }[]
+  timeStatus: LiuNianTimeStatus
+  currentMonthIndex?: number
+}
+
+export function buildLiuNianPayload(p: PersonRef, tags: readonly string[], d: DaYunItem, sy: SingleYear, now: number): LiuNianPayload {
+  const c = p.chart
+  const dy = explainFortune(c, d.ganZhi, '大運')
+  const ln = explainFortune(c, sy.gz.ganZhi, '流年')
+  const thisYear = currentLiuNianYear(new Date(now))
+  const timeStatus: LiuNianTimeStatus = sy.year === thisYear ? '今年' : sy.year < thisYear ? '過去' : '未來'
+  const cur = timeStatus === '今年' ? liuYueAt(sy.months, now) : undefined
+  const hitLine = (h: SingleYear['transit']['hits'][number]) => `${h.text}${h.focus ? `（${h.focus}）` : ''}`
+  return {
+    mode: 'single',
+    kind: 'liunian',
+    subject: subjectMeta(SINGLE_ALIAS, p.name, tags),
+    natal: natalBrief(c),
+    daYun: { ganZhi: d.ganZhi, startYear: d.startYear, endYear: d.endYear, ganTenGod: dy.ganTenGod, zhiTenGod: dy.zhiTenGod, favor: favorOf(dy.favor), toneLabel: dy.toneLabel },
+    year: {
+      year: sy.year,
+      ganZhi: sy.gz.ganZhi,
+      age: d.startAge + (sy.year - d.startYear),
+      ganTenGod: ln.ganTenGod,
+      zhiTenGod: ln.zhiTenGod,
+      favor: favorOf(ln.favor),
+      liChun: sy.months[0].start,
+    },
+    relations: { toNatal: sy.transit.hits.map(hitLine), toDaYun: relationsTo(sy.gz, d.ganZhi, '大運') },
+    months: sy.months.map((m) => ({
+      index: m.index,
+      ganZhi: m.ganZhi,
+      jie: m.jie,
+      start: md(m.start),
+      end: md(m.end),
+      ganTenGod: m.transit.ganTenGod,
+      zhiTenGod: m.transit.zhiTenGod,
+      favor: { gan: m.transit.favor.find((x) => x.part === '干')!.role, zhi: m.transit.favor.find((x) => x.part === '支')!.role },
+      relationsToNatal: m.transit.hits.map(hitLine),
+      relationsToDaYun: relationsTo(m, d.ganZhi, '大運'),
+      relationsToYear: relationsTo(m, sy.gz.ganZhi, '流年'),
+      tone: SINGLE_TONE_LABEL[m.tone],
+      ruleAdvice: singleMonthAdvice(m),
+    })),
+    timeStatus,
+    ...(cur && { currentMonthIndex: cur.index }),
+  }
 }
 
 export interface PairPayload {

@@ -1,6 +1,7 @@
 /**
  * AC-06：全站唯一一套五行色票（index.css 的 --wx-*）。
- * 色值直接從 index.css 讀出，用 WCAG 公式實算：淺色五色對 #FFFFFF／#F5F6F8／#F1F3F6、深色五色對 #18191D／#0E0F11／#1E2025 全部 ≥ 4.5:1。
+ * 色值直接從 index.css 讀出，用 WCAG 公式實算（淺底 #FFFFFF／#F5F6F8／#F1F3F6、深底 #18191D／#0E0F11／#1E2025）：
+ * 淺色金字為拍板例外（白底約 2.47:1），以鎖定色碼斷言；其餘四色與深色五色維持 ≥ 4.5:1。
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -53,12 +54,18 @@ describe('五行色票（AC-06）', () => {
     expect([DARK.card, DARK.background, DARK.muted]).toEqual(['#18191D', '#0E0F11', '#1E2025'])
   })
   for (const k of KEYS) {
-    it(`${k}：淺色對 3 種淺底、深色對 3 種深底皆 ≥ 4.5:1`, () => {
-      for (const bg of ['#FFFFFF', '#F5F6F8', '#F1F3F6']) expect(contrast(LIGHT[k], bg), `${LIGHT[k]} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+    // 淺色金字：拍板例外，只設 ≥ 2.2 下限護欄（防止再被調淡）
+    const lightMin = k === 'wx-metal' ? 2.2 : 4.5
+    it(`${k}：淺色對 3 種淺底 ≥ ${lightMin}:1、深色對 3 種深底 ≥ 4.5:1`, () => {
+      for (const bg of ['#FFFFFF', '#F5F6F8', '#F1F3F6']) expect(contrast(LIGHT[k], bg), `${LIGHT[k]} on ${bg}`).toBeGreaterThanOrEqual(lightMin)
       for (const bg of ['#18191D', '#0E0F11', '#1E2025']) expect(contrast(DARK[k], bg), `${DARK[k]} on ${bg}`).toBeGreaterThanOrEqual(4.5)
     })
   }
-  it('金＝暖黃深琥珀、土＝焦糖褐：色相落在暖色區，且兩者一眼分得出來；白底沒有淡黃字', () => {
+  it('金字色碼鎖定（喬安那拍板 B）', () => {
+    expect(LIGHT['wx-metal']).toBe('#D49B00')
+    expect(DARK['wx-metal']).toBe('#F5C518')
+  })
+  it('金＝暖黃深琥珀、土＝焦糖褐：色相落在暖色區，且兩者一眼分得出來；白底沒有淡黃字（亮度 ≤ 0.45）', () => {
     for (const theme of [LIGHT, DARK]) {
       const metal = hsl(theme['wx-metal'])
       const earth = hsl(theme['wx-earth'])
@@ -69,11 +76,11 @@ describe('五行色票（AC-06）', () => {
       expect(metal.h - earth.h).toBeGreaterThanOrEqual(10)
       expect(metal.s).toBeGreaterThan(0.5)
     }
-    expect(hsl(LIGHT['wx-metal']).l).toBeLessThan(0.35)
+    expect(hsl(LIGHT['wx-metal']).l).toBeLessThanOrEqual(0.45)
   })
-  it('v1.2.1 金土拉開：金字色相 ≥ 44°、土 ≤ 25°，相差 ≥ 20°；金填色為亮金黃', () => {
+  it('v1.2.1 金土拉開：金字色相 ≥ 43°、土 ≤ 25°，相差 ≥ 20°；金填色為亮金黃', () => {
     for (const theme of [LIGHT, DARK]) {
-      expect(hsl(theme['wx-metal']).h).toBeGreaterThanOrEqual(44)
+      expect(hsl(theme['wx-metal']).h).toBeGreaterThanOrEqual(43)
       expect(hsl(theme['wx-earth']).h).toBeLessThanOrEqual(25)
       expect(hsl(theme['wx-metal']).h - hsl(theme['wx-earth']).h).toBeGreaterThanOrEqual(20)
       const fill = hsl(theme['wx-metal-fill'])

@@ -47,15 +47,20 @@ function expectColored(seg: string, gz: string) {
 }
 
 describe('AC-09：本命性格與天生格局', () => {
-  it('v1.2.1 順序：第一屏是四柱＋五行分布，接著本命性格，再來喜用神／忌神，最後大運', () => {
+  it('IA v1 順序：四柱 → 五行分布 → 喜用神橫條（手機以 CSS order 排在五行前）→ 本命 AI（含規則版生活場景、性格速寫收合）→ 大運 → 流年', () => {
     const h = renderToStaticMarkup(<SingleView person={refs[0]} self={{ isSelf: false, onToggle: noop }} />)
     const at = (s: string) => h.indexOf(s)
     expect(at('>四柱<')).toBeGreaterThan(0)
     expect(at('>四柱<')).toBeLessThan(at('>五行分布<'))
-    expect(at('>五行分布<')).toBeLessThan(at('data-testid="personality-profile"'))
-    expect(at('data-testid="personality-profile"')).toBeLessThan(at('>喜用神<'))
-    expect(at('>喜用神<')).toBeLessThan(at('data-testid="favor-scenes"'))
-    expect(at('data-testid="favor-scenes"')).toBeLessThan(at('>大運<'))
+    expect(at('>五行分布<')).toBeLessThan(at('>喜用神<'))
+    expect(at('>喜用神<')).toBeLessThan(at('data-testid="tier-natal"'))
+    expect(at('data-testid="tier-natal"')).toBeLessThan(at('data-testid="favor-scenes"'))
+    expect(at('data-testid="favor-scenes"')).toBeLessThan(at('data-testid="personality-profile"'))
+    expect(at('data-testid="personality-profile"')).toBeLessThan(at('>十年大運<'))
+    expect(at('>十年大運<')).toBeLessThan(at('data-testid="tier-liunian"'))
+    // 手機：喜用神（order-2）排在五行（order-3）之前；桌機（@4xl）五行回到第一列右欄、喜用神跨兩欄
+    expect(h).toMatch(/class="[^"]*order-2 @4xl:order-3 @4xl:col-span-2[^"]*" data-testid="favor-bar"|data-testid="favor-bar" class="[^"]*order-2 @4xl:order-3 @4xl:col-span-2/)
+    expect(h).toMatch(/class="[^"]*order-3 @4xl:order-2[^"]*"><div[^>]*><h3[^>]*>五行分布</)
     // 四柱之前沒有其他 Panel（只有標題列與警示）
     expect(h.slice(0, at('>四柱<')).match(/rounded-\[10px\] border bg-card/g)?.length ?? 0).toBe(1)
   })
@@ -336,13 +341,13 @@ describe('v1.2 微調：五行說明、喜用神單一摘要、大運流年四�
     expect(renderToStaticMarkup(<StrengthCard chart={chart} />)).not.toContain('時辰不明，喜用神與做法')
   })
 
-  it('AC-03 大運與流年卡：開頭總結＋固定四面向，原始十神與互動收進「命理依據」', () => {
+  it('AC-03 大運與流年卡：開頭總結＋規則速覽固定五面向（IA §2.7），原始十神與互動收進「命理依據」', () => {
     const y = renderToStaticMarkup(<YunPanel chart={chart} />)
     for (const id of ['dayun-detail', 'liunian-detail']) {
       const seg = y.split('data-testid="' + id + '"')[1].split('</article>')[0]
       expect(seg).toContain('data-testid="fortune-headline"')
       const labels = [...seg.matchAll(/<dt class="font-semibold">([^<]+)<\/dt>/g)].map((m) => m[1])
-      expect(labels).toEqual(['工作方面要注意什麼', '人際關係方面要注意什麼', '感情運方面要注意什麼', '健康方面要注意什麼'])
+      expect(labels).toEqual(['工作轉職', '財運資源', '感情婚姻', '家庭人際', '健康心態'])
       expect(seg).toMatch(/<details data-testid="fortune-basis"/)
       expect(seg.slice(0, seg.indexOf('<details'))).not.toContain('與原局的互動')
     }

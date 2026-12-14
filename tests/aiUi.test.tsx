@@ -26,39 +26,53 @@ const pair = analyzePair(refs[0], refs[1])
 const pairView = (lens: (typeof LENS_IDS)[number]) =>
   renderToStaticMarkup(<PairView r={pair} lens={lens} onLensChange={noop} tab="natal" onTabChange={noop} year={2026} onYearChange={noop} onSaveReport={noop} />)
 
-describe('單人頁：AI 深度解盤卡片接手第一屏', () => {
+describe('單人頁：三區 AI 深解（IA_SPEC §2；以 data-kind 區分）', () => {
   const h = renderToStaticMarkup(<SingleView person={refs[0]} />)
   const at = (s: string) => h.indexOf(s)
+  const NATAL = 'data-testid="ai-reading" data-kind="natal"'
+  const DAYUN = 'data-testid="ai-reading" data-kind="dayun"'
+  const LIUNIAN = 'data-testid="ai-reading" data-kind="liunian"'
 
-  it('位置：四柱與五行分布之下、規則版性格與喜用神之上', () => {
-    expect(at('>五行分布<')).toBeLessThan(at('data-testid="ai-reading"'))
-    expect(at('data-testid="ai-reading"')).toBeLessThan(at('data-testid="personality-fold"'))
-    expect(at('data-testid="personality-fold"')).toBeLessThan(at('>喜用神<'))
+  it('位置：四柱、五行分布、喜用神之下是本命 AI（含規則版性格收合），其後依序大運、流年 AI', () => {
+    expect(at('>五行分布<')).toBeLessThan(at('>喜用神<'))
+    expect(at('>喜用神<')).toBeLessThan(at(NATAL))
+    expect(at(NATAL)).toBeLessThan(at('data-testid="personality-fold"'))
+    expect(at('data-testid="personality-fold"')).toBeLessThan(at(DAYUN))
+    expect(at(DAYUN)).toBeLessThan(at(LIUNIAN))
+    expect(h.split('data-testid="ai-reading"')).toHaveLength(4)
   })
   it('原罐頭性格降級：收在預設收合的 <details> 內', () => {
     const fold = h.slice(at('data-testid="personality-fold"') - 200, at('data-testid="personality-profile"'))
-    expect(fold).toMatch(/<details data-testid="personality-fold" class="group">/)
+    expect(fold).toMatch(/<details data-testid="personality-fold" class="group[^"]*">/)
     expect(fold).not.toMatch(/<details[^>]*open/)
   })
-  it('未設定 Key：客觀關鍵標籤＋兩顆主按鈕（複製 Prompt、設定 Key），沒有空框', () => {
-    const card = h.slice(at('data-testid="ai-reading"'), at('data-testid="personality-fold"'))
-    for (const label of ['日主', '月令', '主要刑沖', '喜用方向']) expect(card).toContain(`>${label}</dt>`)
-    expect(card).toContain('一鍵複製專業論命 Prompt')
+  it('未設定 Key：本命區主鈕「複製本命 Prompt」（實心）＋設定 Key；單人頁不再顯示客觀關鍵標籤（雙人頁保留）；沒有空框', () => {
+    const card = h.slice(at(NATAL), at(DAYUN))
+    expect(card).not.toContain('data-testid="ai-key-tags"')
+    expect(h).not.toContain('data-testid="ai-key-tags"')
+    expect(pairView('partner')).toContain('data-testid="ai-key-tags"')
+    expect(card).toContain('複製本命 Prompt')
     expect(card).toContain('設定自己的 API Key（站內直接解盤）')
     expect(card).not.toContain('data-testid="ai-output"')
     expect(card).not.toContain('data-testid="ai-generate"')
     // 複製按鈕是主按鈕樣式（與設定按鈕同等醒目）
     expect(card).toMatch(/data-variant="default"[^>]*data-testid="copy-pro-prompt"|data-testid="copy-pro-prompt"[^>]*data-variant="default"/)
   })
-  it('來源標示：AI 全局綜合解讀（可能依特殊格局覆核）＋僅供參考聲明', () => {
-    expect(h).toContain('AI 全局綜合解讀（可能依特殊格局覆核上方規則初判）')
-    expect(h).toContain('AI 解讀僅供參考，客觀四柱以上方排盤表為準')
+  it('來源標示：本命區說明解盤依據＋三區各一句僅供參考聲明', () => {
+    expect(h.slice(at(NATAL), at(DAYUN))).toContain('解盤依據：上方排盤')
+    expect(h.split('AI 解讀僅供參考，客觀四柱以上方排盤為準')).toHaveLength(4)
   })
   it('客觀結構層完整保留：四柱、五行、喜用神、大運', () => {
-    for (const s of ['>四柱<', '>五行分布<', '>喜用神<', '>大運<']) expect(h).toContain(s)
+    for (const s of ['>四柱<', '>五行分布<', '>喜用神<', '>十年大運<']) expect(h).toContain(s)
   })
   it('時辰不明的人一樣有 AI 卡片', () => {
-    expect(renderToStaticMarkup(<SingleView person={refs[2]} />)).toContain('data-testid="ai-reading"')
+    expect(renderToStaticMarkup(<SingleView person={refs[2]} />)).toContain(NATAL)
+  })
+  it('三區各自恰好一個 copy-pro-prompt（以所在 data-kind 區分），全頁無重複 id', () => {
+    const parts = [h.slice(at(NATAL), at(DAYUN)), h.slice(at(DAYUN), at(LIUNIAN)), h.slice(at(LIUNIAN))]
+    for (const part of parts) expect(part.split('data-testid="copy-pro-prompt"')).toHaveLength(2)
+    const ids = [...h.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
+    expect(new Set(ids).size).toBe(ids.length)
   })
 })
 
@@ -80,6 +94,13 @@ describe('AiReadingCard／狀態標籤', () => {
     const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" names={[refs[0].name]} request={singleRequest(refs[0])} scope="s" keyTags={[]} />)
     expect(h).toContain('data-mode="single"')
     expect(h).toContain('data-phase="idle"')
+  })
+  it('雙人頁仍是單一 AiReadingCard：不帶 data-kind，複製鈕文案不變', () => {
+    const h = pairView('partner')
+    expect(h.split('data-testid="ai-reading"')).toHaveLength(2)
+    expect(h).not.toContain('data-kind=')
+    expect(h).toContain('id="ai-title-pair"')
+    expect(h.split('data-testid="copy-pro-prompt"')).toHaveLength(2)
   })
   it('頁首狀態燈：未設定', () => {
     expect(renderToStaticMarkup(<AiStatusLabel />)).toContain('未設定')
@@ -121,6 +142,14 @@ describe('AI 卡片：存檔狀態與複製／下載', () => {
       expect(h).toContain('下載 .md')
     }
     for (const phase of ['idle', 'checking', 'streaming', 'stopped', 'error'] as const) expect(tools({ ...done(), phase })).toBe('')
+    // 截斷的半篇也可複製／下載（IA_SPEC §3.8）
+    expect(tools({ ...done({ saved: false }), phase: 'truncated' })).toContain('data-testid="ai-download-md"')
+  })
+  it('截斷：Status 顯示 ai-truncated 與重新生成，不顯示 ai-meta', () => {
+    const h = status({ ...done({ saved: false }), phase: 'truncated' })
+    expect(h).toMatch(/role="alert"[^>]*data-testid="ai-truncated"/)
+    expect(h).toContain('重新生成')
+    expect(h).not.toContain('data-testid="ai-meta"')
   })
   it('未設定 Key 的卡片沒有複製／下載按鈕', () => {
     const h = renderToStaticMarkup(<AiReadingCard title="T" action="A" names={['小安']} request={singleRequest(refs[0])} scope="s" keyTags={[]} />)

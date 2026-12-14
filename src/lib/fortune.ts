@@ -18,7 +18,7 @@ export const FORTUNE_TONE_LABEL: Record<FortuneTone, string> = {
   pressure: '壓力警戒期',
 }
 
-export const FORTUNE_DISCLAIMER = '※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。'
+export const FORTUNE_DISCLAIMER = '※ 特殊格局（從格、專旺等）需人工判讀，這裡只用扶抑＋簡化調候。'
 
 export interface FortuneRelation {
   type: RelationType
@@ -47,6 +47,8 @@ export interface FortuneReading {
   headline: string
   /** 四個固定生活面向，每個 1–2 句，無術語 */
   domains: FortuneDomains
+  /** 財運資源（單人規則速覽第 5 欄；不進 DOMAIN_KEYS，保護既有 4 欄） */
+  money: string
   disclaimer: string
 }
 
@@ -60,7 +62,19 @@ export const DOMAIN_LABEL: Record<DomainKey, string> = {
   health: '健康方面要注意什麼',
 }
 
-const DAY_MASTER_PERSONA: Record<string, string> = {
+/** 單人頁規則速覽 5 欄（IA_SPEC §2.7）；DOMAIN_KEYS（4 欄）維持不動 */
+export const SINGLE_DOMAIN_KEYS = ['work', 'money', 'love', 'people', 'health'] as const
+export type SingleDomainKey = (typeof SINGLE_DOMAIN_KEYS)[number]
+export const SINGLE_DOMAIN_LABEL: Record<SingleDomainKey, string> = {
+  work: '工作轉職',
+  money: '財運資源',
+  love: '感情婚姻',
+  people: '家庭人際',
+  health: '健康心態',
+}
+export const singleDomainText = (f: FortuneReading, k: SingleDomainKey): string => (k === 'money' ? f.money : f.domains[k])
+
+export const DAY_MASTER_PERSONA: Record<string, string> = {
   甲: '甲木日主像大樹，做事講原則，總想一路往上長',
   乙: '乙木日主像藤蔓花草，柔軟有韌性，擅長借力與協調',
   丙: '丙火日主像太陽，熱情外放，喜歡被看見',
@@ -137,6 +151,33 @@ const WORK_TONE: Record<FortuneKind, Record<FortuneTone, string>> = {
     favorable: '這一年做事傾向比較順手，想爭取的機會可以主動開口。',
     neutral: '這一年節奏偏平穩，把手上的事穩穩做完就很不錯。',
     pressure: '這一年工作量容易偏重，可以留意別一口氣答應太多事。',
+  },
+}
+
+/** 財運資源：每句含「對象或門檻＋動作」 */
+export const MONEY: Record<TenGodName, string> = {
+  比肩: '花錢容易照自己的意思，和朋友一起消費或分攤時，先講好各自出多少。',
+  劫財: '朋友合資、借貸的邀約偏多，超過一個月薪水的金額先講好期限再談。',
+  食神: '花在興趣和吃喝上的錢容易變多，每月先撥固定額度給生活享受，用完就停。',
+  傷官: '容易想把錢投入新點子或學費，花大錢前先寫下預算上限，再找信任的朋友討論。',
+  偏財: '進帳管道容易變多，副業或接案的錢先分一個帳戶存，別直接拿去加碼。',
+  正財: '收入傾向穩定，適合每月固定把薪水的一成轉進儲蓄或定期定額。',
+  七殺: '突發支出容易變多，先留三到六個月生活費當緊急預備金。',
+  正官: '薪資或職位調整的機會較多，談薪前先查同業行情，把要求寫成具體數字。',
+  偏印: '容易想花錢在進修或冷門興趣上，報名前先看清楚課綱與退費規定。',
+  正印: '家人資助或公司補助比較容易出現，接受前先講清楚有沒有附帶條件。',
+}
+
+export const MONEY_TONE: Record<FortuneKind, Record<FortuneTone, string>> = {
+  大運: {
+    favorable: '這幾年資源助力偏多，可以規劃長期的理財或進修投資。',
+    neutral: '這幾年收支傾向平穩，先把記帳和儲蓄習慣固定下來。',
+    pressure: '這幾年開銷容易偏多，大額投資或借錢給人前多評估一段時間。',
+  },
+  流年: {
+    favorable: '這一年進帳傾向比較順，想談加薪或接案可以主動開口。',
+    neutral: '這一年收支起伏不大，每月檢查一次固定支出就好。',
+    pressure: '這一年容易有計畫外的花費，分期付款與大額採購先放一週再決定。',
   },
 }
 
@@ -350,6 +391,7 @@ export function explainFortune(chart: Chart, ganZhi: string, kind: FortuneKind):
     love,
     health: HEALTH[kind][tone] + healthExtra,
   }
+  const money = MONEY[ganTenGod] + MONEY_TONE[kind][tone]
 
   return {
     kind,
@@ -365,6 +407,7 @@ export function explainFortune(chart: Chart, ganZhi: string, kind: FortuneKind):
     relations,
     headline,
     domains,
+    money,
     disclaimer: FORTUNE_DISCLAIMER,
   }
 }

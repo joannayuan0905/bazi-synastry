@@ -59,13 +59,26 @@ const CHIP_CLASS = 'inline-block rounded-sm border border-border bg-card px-2 te
 
 const SCENE_ICON: Record<SceneKey, LucideIcon> = { work: Briefcase, team: Users, relation: Heart, daily: House }
 
+/** 舊版整張喜用神卡＝喜用神橫條＋生活場景分頁（單人頁改由 FavorBar 與 Tier 2 收合區分開呈現） */
 export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; initialScene?: SceneKey }) {
+  return (
+    <FavorBar chart={chart}>
+      <SceneTabs scenes={yongshenGuide(analyzeStrength(chart), chart.hasTime).scenes} initial={initialScene} />
+    </FavorBar>
+  )
+}
+
+/**
+ * Tier 1e 喜用神橫條（IA_SPEC §2.2）：身強弱 → 結論句 → 用／喜／忌／仇 → 特殊格局提示（請 AI 覆核）→ 判斷依據（收合）。
+ * children 放在四格之後（舊版 StrengthCard 用來接場景分頁）。
+ */
+export function FavorBar({ chart, children, className }: { chart: Chart; children?: React.ReactNode; className?: string }) {
   const s = analyzeStrength(chart)
   const guide = yongshenGuide(s, chart.hasTime)
   const head = strengthHeadline(s, chart.hasTime)
   const hints = specialPatternHints(chart)
   return (
-    <Panel>
+    <Panel className={className} testId="favor-bar">
       <SectionTitle aside={s.precision === 'low' ? <span className="text-foreground">時辰不明・精度較低</span> : `日主 ${s.dayMaster}${s.dayMasterWuXing}`}>
         喜用神
       </SectionTitle>
@@ -117,18 +130,21 @@ export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; i
           ))}
         </div>
       </div>
-      <SceneTabs scenes={guide.scenes} initial={initialScene} />
+      {children}
       {hints.length > 0 && (
-        <div data-testid="special-pattern-hints" className="mt-5 border-l-2 border-faint pl-3 text-sm">
+        <div data-testid="special-pattern-hints" className="mt-5 border-l-2 border-foreground pl-3 text-sm">
           <h4 className="text-xs font-semibold">疑似特殊格局提示（規則偵測，不下結論）</h4>
           <ul className="mt-1 space-y-0.5">
             {hints.map((h) => (
               <li key={h}>{h}</li>
             ))}
           </ul>
+          <a href="#tier-natal" className="mt-1 inline-block text-xs font-medium underline underline-offset-4 hover:text-foreground">
+            請 AI 覆核 ↓
+          </a>
         </div>
       )}
-      <p className="mt-5 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
+      <p className="mt-3 text-xs text-muted-foreground">※ 特殊格局需人工判讀。</p>
       <Fold testId="strength-details" summary="判斷依據與說明" className="mt-3">
         {head.score !== null && <ScoreScale score={head.score} />}
         <ol className="divide-y divide-divider text-sm leading-relaxed">
@@ -159,15 +175,15 @@ export function StrengthCard({ chart, initialScene = 'work' }: { chart: Chart; i
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-xs text-muted-foreground">※ 特殊格局（從格、專旺、化氣格）需人工判讀，這裡只用扶抑＋簡化調候。</p>
+        <p className="mt-4 text-xs text-muted-foreground">※ 特殊格局（從格、專旺等）需人工判讀，這裡只用扶抑＋簡化調候。</p>
         <p className="mt-1 text-xs text-muted-foreground">※ {STRENGTH_DISCLAIMER}。</p>
       </Fold>
     </Panel>
   )
 }
 
-/** 方向 A：4 個生活場景分頁，一次只看 1 個；左 2/3 多靠近（用神＋喜神）、右 1/3 少碰（忌神），手機上下堆疊 */
-function SceneTabs({ scenes, initial }: { scenes: SceneGuide[]; initial: SceneKey }) {
+/** 方向 A：4 個生活場景分頁，一次只看 1 個；左 2/3 多靠近（用神＋喜神）、右 1/3 少碰（忌神），手機上下堆疊（單人頁 Tier 2 收合區重用） */
+export function SceneTabs({ scenes, initial = 'work' }: { scenes: SceneGuide[]; initial?: SceneKey }) {
   const [active, setActive] = useState<SceneKey>(initial)
   return (
     <Tabs data-testid="favor-scenes" value={active} onValueChange={(v) => setActive(v as SceneKey)} className="mt-5 gap-0 border-t border-divider pt-4">
