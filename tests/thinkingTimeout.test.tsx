@@ -239,6 +239,15 @@ describe('等待畫面：模型思考中…＋已等待秒數＋停止鈕', () =
     expect(renderToStaticMarkup(<Status s={{ ...thinking(65_000), text: '正文' }} onRetry={noop} />)).not.toContain('模型思考中')
   })
 
+  it('等待滿 60 分鐘改用小時顯示', () => {
+    const waited = (sec: number) => renderToStaticMarkup(<Status s={thinking(sec * 1000)} onRetry={noop} />)
+    expect(waited(3599)).toContain('已等待 59 分 59 秒')
+    expect(waited(3600)).toContain('已等待 1 小時<')
+    expect(waited(3600 + 5 * 60 + 30)).toContain('已等待 1 小時 05 分<')
+    expect(waited(7200)).toContain('已等待 2 小時<')
+    expect(waited(7200 + 59 * 60 + 59)).toContain('已等待 2 小時 59 分<')
+  })
+
   it('思考階段（尚無正文）按停止 → abort 請求、狀態 stopped、不寫快取', async () => {
     const f = manualFetch()
     const cache = createReadingCache(memoryBackend())
@@ -258,5 +267,26 @@ describe('等待畫面：模型思考中…＋已等待秒數＋停止鈕', () =
     expect(ctrl.getState().phase).toBe('stopped')
     await vi.advanceTimersByTimeAsync(0)
     expect(await cache.get('K')).toBeNull()
+  })
+
+  it('思考階段按停止後 400ms 內點生成不送新請求，冷卻過後可以', async () => {
+    const f = manualFetch()
+    const ctrl = createReadingController({ cache: createReadingCache(memoryBackend()), stream: (c, r, o) => streamChat(c, r, { ...o, fetchImpl: f.fetchImpl }) })
+    ctrl.setTarget({ key: 'K', scope: 'S', slot: 'natal', config: cfg('anthropic'), request })
+    await vi.advanceTimersByTimeAsync(0)
+    ctrl.generate()
+    await vi.advanceTimersByTimeAsync(STOP_COOLDOWN_MS)
+    ctrl.stop()
+    expect(ctrl.getState()).toMatchObject({ phase: 'stopped', text: '' })
+    const click = () => findById(AiReadingSlotView({ ...props(ctrl.getState()), onGenerate: () => ctrl.generate() }), 'ai-generate')?.props.onClick?.()
+    click()
+    await vi.advanceTimersByTimeAsync(STOP_COOLDOWN_MS - 1)
+    click()
+    expect(f.fetchImpl).toHaveBeenCalledTimes(1)
+    expect(ctrl.getState().phase).toBe('stopped')
+    await vi.advanceTimersByTimeAsync(1)
+    click()
+    expect(f.fetchImpl).toHaveBeenCalledTimes(2)
+    expect(ctrl.getState().phase).toBe('streaming')
   })
 })

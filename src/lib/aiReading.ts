@@ -5,7 +5,8 @@
  * - 只有完整生成（streamChat resolve 且未截斷）才寫快取，就算當下沒有卡片掛載；停止、錯誤只留在畫面
  * - 快取寫入的真實結果記在 meta.saved，兩層都寫失敗時畫面提示使用者自行保存
  * - 沒有精確 key 的快取時，顯示同 scope＋同視角最新的一筆（換模型／進階設定不隱藏舊解盤）；進行中的 job 永遠優先
- * - 停止鈕與生成鈕同位置：job 開始後 STOP_COOLDOWN_MS 內的停止一律忽略，避免雙擊把剛送出的請求取消
+ * - 清除 Key 中止生成中的 job：target 變 null 後仍停在 stopped，直到下一次 setTarget
+ * - 停止鈕與生成鈕同位置：job 開始後 STOP_COOLDOWN_MS 內的停止一律忽略，手動停止後 STOP_COOLDOWN_MS 內的生成也一律忽略，避免連點來回觸發
  */
 import { LlmError, streamChat, type LlmErrorKind } from './llmClient'
 import { readingCache, type ReadingCache } from './llmCache'
@@ -62,6 +63,8 @@ interface ActiveJob {
   cooldown: ReturnType<typeof setTimeout>
   error?: ReadingState['error']
   saved?: boolean
+  /** 生成中被「清除 API Key」中止 */
+  keyCleared?: boolean
   meta: { provider: ProviderId; model: string; createdAt: number }
   subscribers: Set<() => void>
 }
@@ -87,7 +90,10 @@ function abortJob(job: ActiveJob) {
 
 /** 中止所有進行中的 job（清除 API Key 時呼叫） */
 export function abortAllActiveJobs() {
-  jobs.forEach(abortJob)
+  jobs.forEach((job) => {
+    job.keyCleared = job.status === 'streaming'
+    abortJob(job)
+  })
 }
 
 aiConfigStore.onClearKey(abortAllActiveJobs)
@@ -184,6 +190,7 @@ export function createReadingController(deps: ControllerDeps = {}) {
   let target: ReadingTarget | null = null
   let state: ReadingState = IDLE
   let job: ActiveJob | null = null
+  let stoppedAt = -Infinity
   const listeners = new Set<() => void>()
   const set = (s: ReadingState) => {
     state = s
@@ -223,9 +230,10 @@ export function createReadingController(deps: ControllerDeps = {}) {
         target = t
         return
       }
+      const keyCleared = !t && job?.keyCleared
       detach()
       target = t
-      if (!t) return set(IDLE)
+      if (!t) return set(keyCleared ? state : IDLE)
       const running = jobs.get(t.key)
       if (running) return attach(running)
       set({ phase: 'checking', key: t.key, text: '' })
@@ -247,17 +255,18 @@ export function createReadingController(deps: ControllerDeps = {}) {
         })
     },
 
-    /** 回傳是否真的發出請求（同 key 進行中不會） */
+    /** 回傳是否真的發出請求（同 key 進行中、手動停止後冷卻期內不會） */
     generate(): boolean {
-      if (!target || streamingJob()) return false
+      if (!target || streamingJob() || now() - stoppedAt < STOP_COOLDOWN_MS) return false
       attach(startJob(target, cache, stream, now))
       return true
     },
 
-    /** 停止生成：只中止目前 key 的 job，半截文字留在畫面、標示未儲存；冷卻期內忽略 */
+    /** 停止生成：只中止目前 key 的 job，半截文字留在畫面、標示未儲存；開始後冷卻期內忽略 */
     stop() {
       const j = streamingJob()
       if (!j || now() - j.startedAt < STOP_COOLDOWN_MS) return
+      stoppedAt = now()
       abortJob(j)
     },
 

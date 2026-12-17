@@ -117,21 +117,23 @@ describe('AI 卡片：存檔狀態與複製／下載', () => {
   const status = (s: ReadingState) => renderToStaticMarkup(<Status s={s} onRetry={noop} />)
   const tools = (s: ReadingState) => renderToStaticMarkup(<ResultTools s={s} names={['小安']} />)
 
-  it('實際存成功才顯示「已存入本機快取」；寫入中不宣稱已存', () => {
-    expect(status(done({ saved: true }))).toContain('已生成並存入本機快取')
-    expect(status(done())).not.toContain('已生成並存入本機快取')
+  it('meta 為「已快取・模型・時間」：模型用短名、不帶 provider；寫入中不宣稱已存', () => {
+    const meta = (h: string) => h.match(/data-testid="ai-meta"[^>]*>(.*?)<\/p>/)![1].replace(/<[^>]+>/g, '')
+    expect(meta(status(done({ saved: true, provider: 'anthropic', model: 'anthropic/claude-sonnet-5-5-20261201' })))).toMatch(/^已快取・claude-sonnet-5-5・2026\/12\/13\s\d{2}:05$/)
+    expect(status(done({ saved: true }))).not.toContain('Google')
+    expect(meta(status(done()))).toMatch(/^快取寫入中…・gemini-2\.5-pro・/)
     expect(status(done())).not.toContain('ai-save-failed')
   })
-  it('兩層都失敗：明確提示先複製或下載 .md', () => {
+  it('兩層都失敗：meta 寫「未存入快取」，並明確提示先複製或下載 .md', () => {
     const h = status(done({ saved: false }))
-    expect(h).not.toContain('存入本機快取・')
+    expect(h).not.toContain('已快取')
+    expect(h).toContain('未存入快取・gemini-2.5-pro・')
     expect(h).toMatch(/role="alert"[^>]*data-testid="ai-save-failed"[^>]*>未能存入本機快取，建議先複製或下載 \.md 保存</)
   })
-  it('回退命中的舊解盤：meta 顯示該筆實際的 provider、model、時間', () => {
+  it('回退命中的舊解盤：meta 顯示該筆實際的 model、時間', () => {
     const h = status(done({ fromCache: true, provider: 'anthropic', model: 'claude-opus-5-5' }))
-    expect(h).toContain('快取結果')
-    expect(h).toContain('Anthropic Claude claude-opus-5-5')
-    expect(h).toContain('2026/12/13')
+    expect(h).toContain('快取結果・claude-opus-5-5・<span class="whitespace-nowrap">2026/12/13')
+    expect(h).not.toContain('Anthropic')
   })
   it('完成或快取載入時才出現「複製解盤」「下載 .md」', () => {
     for (const s of [done(), done({ fromCache: true }), done({ saved: false })]) {

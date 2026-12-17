@@ -383,6 +383,35 @@ describe('卡片狀態機', () => {
       vi.useRealTimers()
     }
   })
+  it('停止後 400ms 內同位置連點生成（主鈕、⋯ 選單、重試共用 generate）一律忽略；冷卻過後可重新生成', async () => {
+    const { ctrl, clock, stream } = setup()
+    ctrl.setTarget(target('K'))
+    await flush()
+    ctrl.generate()
+    clock.advance(STOP_COOLDOWN_MS)
+    ctrl.stop()
+    expect(ctrl.getState().phase).toBe('stopped')
+    expect(ctrl.generate()).toBe(false)
+    clock.advance(STOP_COOLDOWN_MS - 1)
+    expect(ctrl.generate()).toBe(false)
+    expect(ctrl.getState().phase).toBe('stopped')
+    expect(stream).toHaveBeenCalledTimes(1)
+    clock.advance(1)
+    expect(ctrl.generate()).toBe(true)
+    expect(stream).toHaveBeenCalledTimes(2)
+  })
+  it('QA 重現：每 40ms 連點 20 次，最多停止一次、只發 1 個請求', async () => {
+    const { ctrl, clock, stream } = setup()
+    ctrl.setTarget(target('K'))
+    await flush()
+    for (let i = 0; i < 20; i++) {
+      if (ctrl.getState().phase === 'streaming') ctrl.stop()
+      else ctrl.generate()
+      clock.advance(40)
+    }
+    expect(stream).toHaveBeenCalledTimes(1)
+    expect(ctrl.getState().phase).toBe('stopped')
+  })
   it('停止生成：半截文字留在畫面、標示中斷、絕不寫快取；重整後讀不到殘文', async () => {
     const { ctrl, cache, calls, backend, clock } = setup()
     ctrl.setTarget(target('K'))
