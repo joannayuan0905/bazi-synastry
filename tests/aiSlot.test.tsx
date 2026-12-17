@@ -138,6 +138,23 @@ describe('§2.4 展開／收合與單行摘要（AC-04、H-2）', () => {
     expect(count(s, 'ai-stop')).toBe(1)
     expect(s).toContain('寫到一半')
   })
+  it('手機入口鈕列：左群組在 <640px 為 contents，主鈕獨佔一列；複製 Prompt、⋯、收合／展開同列（收合靠右）', () => {
+    const row = (h: string) => /<div class="mt-3 flex[^"]*">(<div class="contents sm:flex[^"]*">)/.exec(h)
+    const cases: [ReadingState, boolean][] = [
+      [done('x'), true],
+      [done('x', { fromCache: true, fallback: true, model: 'claude-opus-5-5' }), true],
+      [{ phase: 'streaming', key: 'k', text: '寫到一半', stopReady: true, meta: done('').meta }, true],
+      [{ phase: 'streaming', key: 'k', text: '', meta: done('').meta }, false],
+      [IDLE, false],
+    ]
+    for (const [state, toggle] of cases) {
+      const h = view('dayun', { state })
+      expect(row(h)).not.toBeNull()
+      expect(count(h, 'ai-toggle')).toBe(toggle ? 1 : 0)
+      if (toggle) expect(h).toMatch(/<div class="ml-auto flex[^"]*sm:ml-0"><span class="hidden[^"]*">.*?<\/span><button[^>]*data-testid="ai-toggle"/)
+    }
+    expect(view('dayun', { state: IDLE })).not.toContain('ml-auto')
+  })
   it('生成中尚無文字：靜態灰條 skeleton，沒有動畫類別', () => {
     const s = view('dayun', { state: { phase: 'streaming', key: 'k', text: '', meta: done('').meta }, open: true })
     expect(s).toContain('bg-[#EEF0F3]')
@@ -220,6 +237,18 @@ describe('AC-05：未設定 Key', () => {
     expect(text.split('\n')[0]).toBe('# 八字流年逐月行動手冊請求')
     expect(text.match(/"ruleAdvice"/g)).toHaveLength(12)
     expect(toastSpy.success).toHaveBeenCalledWith('已複製 2026 年流年 Prompt', { description: '可直接貼進 Claude／ChatGPT／Gemini' })
+  })
+})
+
+describe('R-3：生成中清除 API Key', () => {
+  it('未設定 Key 但 phase stopped：三區都顯示「生成已中斷，未儲存快取」；idle 不顯示', () => {
+    const stopped = done('半篇', {}, 'stopped')
+    for (const kind of ['natal', 'dayun', 'liunian'] as const) {
+      const h = view(kind, { ready: false, state: stopped })
+      expect(count(h, 'ai-error')).toBe(1)
+      expect(h).toContain('生成已中斷，未儲存快取')
+      expect(count(view(kind, { ready: false }), 'ai-error')).toBe(0)
+    }
   })
 })
 

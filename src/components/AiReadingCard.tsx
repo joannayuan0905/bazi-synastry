@@ -56,7 +56,10 @@ export const TRUNCATED_TEXT = '輸出達到上限被截斷，內容不完整、�
 
 function waitedText(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000))
-  return sec < 60 ? `已等待 ${sec} 秒` : `已等待 ${Math.floor(sec / 60)} 分 ${String(sec % 60).padStart(2, '0')} 秒`
+  if (sec < 60) return `已等待 ${sec} 秒`
+  if (sec < 3600) return `已等待 ${Math.floor(sec / 60)} 分 ${String(sec % 60).padStart(2, '0')} 秒`
+  const min = Math.floor(sec / 60) % 60
+  return `已等待 ${Math.floor(sec / 3600)} 小時${min ? ` ${String(min).padStart(2, '0')} 分` : ''}`
 }
 
 /** 已送出、還沒有正文：顯示思考中與每秒跳動的已等待時間（停止鈕在主鈕位置，隨時可按） */
@@ -85,7 +88,7 @@ export function Status({ s, onRetry, onSettings, fallbackLabel }: { s: ReadingSt
     return (
       <>
         <p data-testid="ai-meta" className="text-xs text-muted-foreground">
-          {meta.fromCache ? `快取結果${fallbackLabel ?? ''}` : meta.saved ? '已生成並存入本機快取' : meta.saved === false ? '已生成' : '已生成，存入本機快取中…'}・{fmtTime(meta.createdAt)}・{PROVIDERS[meta.provider].label} {meta.model}
+          {meta.fromCache ? `快取結果${fallbackLabel ?? ''}` : meta.saved ? '已快取' : meta.saved === false ? '未存入快取' : '快取寫入中…'}・{modelShortName(meta.model)}・<span className="whitespace-nowrap">{fmtTime(meta.createdAt)}</span>
         </p>
         {meta.saved === false && (
           <p role="alert" data-testid="ai-save-failed" className="mt-1 border-l-2 border-foreground/60 pl-3 text-sm font-medium">
@@ -184,11 +187,9 @@ export function AiReadingCard({
   const config = useAiConfig()
   const openSettings = useOpenAiSettings()
   const ready = isReady(config)
-  const target = useMemo(
-    () => (ready ? { key: readingKey({ scope, lens, provider: config.provider, model: config.model, request }), scope, lens, config, request } : null),
-    [ready, scope, lens, config, request],
-  )
-  const { state, ctrl } = useAiReading(target)
+  const key = useMemo(() => readingKey({ scope, lens, provider: config.provider, model: config.model, request }), [scope, lens, config.provider, config.model, request])
+  const target = useMemo(() => (ready ? { key, scope, lens, config, request } : null), [ready, key, scope, lens, config, request])
+  const { state, ctrl } = useAiReading(target, key)
   const streaming = state.phase === 'streaming'
   const hasResult = state.phase === 'done'
   const generate = () => ctrl.generate()
@@ -249,9 +250,9 @@ export function AiReadingCard({
           )}
         </div>
 
-        {ready && (
+        {(ready || state.phase === 'stopped') && (
           <div className="mt-3">
-            <Status s={state} onRetry={generate} onSettings={openSettings} />
+            <Status s={state} onRetry={ready ? generate : openSettings} onSettings={openSettings} />
           </div>
         )}
 

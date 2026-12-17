@@ -6,10 +6,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computeChart, type BirthInput } from '../src/lib/bazi'
-import { abortAllActiveJobs, createReadingController, resetActiveJobsForTests, type ReadingTarget } from '../src/lib/aiReading'
+import { STOP_COOLDOWN_MS, abortAllActiveJobs, createReadingController, resetActiveJobsForTests, type ReadingTarget } from '../src/lib/aiReading'
 import { LlmError, type StreamOptions, type StreamResult } from '../src/lib/llmClient'
 import { chartFingerprint, createReadingCache, memoryBackend, natalFingerprint, readingKey, readingScope, singleScope } from '../src/lib/llmCache'
-import { defaultConfig, type AiConfig } from '../src/lib/llmConfig'
+import { aiConfigStore, defaultConfig, type AiConfig } from '../src/lib/llmConfig'
 import { analyzeSingleYear } from '../src/lib/liunian'
 import { defaultSelection, reduceYun } from '../src/lib/yunSelection'
 import { dayunRequest, liunianRequest, natalRequest, type PromptRequest } from '../src/lib/prompt'
@@ -180,6 +180,50 @@ describe('R-3：清除 API Key 中止三區全部 job', () => {
     vs.forEach((v) => v.generate())
     abortAllActiveJobs()
     expect(vs.map((v) => v.getState().phase)).toEqual(['stopped', 'stopped', 'stopped'])
+  })
+
+  it('清除 Key 後 target 變 null：生成中的三區停在 stopped；換對象或重設 Key 後不再顯示', async () => {
+    const { view } = setup()
+    const ts = [reqs.natal, reqs.dayun, reqs.liunian].map((r) => toTarget(r))
+    const vs = ts.map((t) => {
+      const v = view()
+      v.setTarget(t)
+      return v
+    })
+    await flush()
+    vs.forEach((v) => v.generate())
+    aiConfigStore.clearKey()
+    vs.forEach((v) => v.setTarget(null))
+    expect(vs.map((v) => v.getState().phase)).toEqual(['stopped', 'stopped', 'stopped'])
+    vs[0].setTarget(null)
+    expect(vs[0].getState().phase).toBe('idle')
+    vs[1].setTarget(ts[1])
+    expect(vs[1].getState().phase).toBe('checking')
+    await flush()
+    expect(vs[1].getState().phase).toBe('idle')
+  })
+
+  it('未在生成中（已完成、已手動停止）清除 Key → 回到 idle，不顯示中斷提示', async () => {
+    const { view, calls } = setup()
+    const finished = view()
+    finished.setTarget(toTarget(reqs.natal))
+    await flush()
+    finished.generate()
+    calls[0].resolve({ text: '本命', truncated: false })
+    await flush()
+    const stopped = view()
+    stopped.setTarget(toTarget(reqs.dayun))
+    await flush()
+    vi.useFakeTimers()
+    stopped.generate()
+    vi.advanceTimersByTime(STOP_COOLDOWN_MS)
+    stopped.stop()
+    vi.useRealTimers()
+    expect(stopped.getState().phase).toBe('stopped')
+    aiConfigStore.clearKey()
+    finished.setTarget(null)
+    stopped.setTarget(null)
+    expect([finished.getState().phase, stopped.getState().phase]).toEqual(['idle', 'idle'])
   })
 })
 

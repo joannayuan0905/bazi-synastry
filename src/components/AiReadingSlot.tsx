@@ -105,12 +105,10 @@ export function AiReadingSlot(props: AiReadingSlotProps) {
   const openSettings = useOpenAiSettings()
   const ready = isReady(config)
   const { request, scope, slot } = props
-  const target = useMemo(
-    () => (ready && request ? { key: readingKey({ scope, slot, provider: config.provider, model: config.model, request }), scope, slot, config, request } : null),
-    [ready, request, scope, slot, config],
-  )
-  const { state, ctrl } = useAiReading(target)
-  const [open, toggle] = useOpenState(target?.key ?? null, state.phase)
+  const key = useMemo(() => (request ? readingKey({ scope, slot, provider: config.provider, model: config.model, request }) : null), [request, scope, slot, config.provider, config.model])
+  const target = useMemo(() => (ready && request && key ? { key, scope, slot, config, request } : null), [ready, request, key, scope, slot, config])
+  const { state, ctrl } = useAiReading(target, key)
+  const [open, toggle] = useOpenState(key, state.phase)
   return (
     <AiReadingSlotView
       {...props}
@@ -162,7 +160,7 @@ function MoreMenu({ s, names, onGenerate, onClear, canGenerate }: { s: ReadingSt
   const item = 'flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm hover:bg-muted disabled:opacity-50'
   return (
     <div className="relative">
-      <Button variant="ghost" size="icon" data-testid="ai-more" aria-label="更多動作" aria-haspopup="menu" aria-expanded={open} className="size-11 sm:size-8" onClick={() => setOpen(!open)}>
+      <Button variant="ghost" size="icon" data-testid="ai-more" aria-label="更多動作" aria-haspopup="menu" aria-expanded={open} className="h-11 w-10 sm:size-8" onClick={() => setOpen(!open)}>
         <MoreHorizontal className="size-4" strokeWidth={1.5} />
       </Button>
       {open && (
@@ -221,8 +219,8 @@ export function AiReadingSlotView(p: AiReadingSlotViewProps) {
       {kind === 'natal' && <p className="mt-1 text-xs text-muted-foreground">性格、天生賽道、喜用神覆核與特殊格局，加上一生大運節奏；解盤依據：上方排盤</p>}
 
       {/* 入口鈕列：左＝主鈕＋複製 Prompt＋⋯；右＝快取資訊＋複製／下載＋收合 */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-1 gap-y-2 sm:gap-x-4">
+        <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2">
           {!ready ? (
             <CopyProPromptButton
               request={request}
@@ -242,16 +240,16 @@ export function AiReadingSlotView(p: AiReadingSlotViewProps) {
               {generateLabel(kind, p.targetLabel, again)}
             </Button>
           )}
-          {ready && <CopyProPromptButton request={request} variant="ghost" label={COPY_LABEL[kind](p.targetLabel)} toastLabel={copyLabel.replace(/^複製\s*/, '')} className="min-h-8 font-normal" />}
+          {ready && <CopyProPromptButton request={request} variant="ghost" label={COPY_LABEL[kind](p.targetLabel)} toastLabel={copyLabel.replace(/^複製\s*/, '')} className="min-h-8 px-2 font-normal sm:px-2.5" />}
           {ready && <MoreMenu s={s} names={p.names} onGenerate={p.onGenerate} onClear={p.onClear} canGenerate={!!request && !streaming && s.phase !== 'checking'} />}
         </div>
         {ready && (hasText || s.phase === 'checking') && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-xs sm:ml-0">
             <span className="hidden gap-2 sm:inline-flex [&_button]:h-7 [&_button]:font-normal">
               <ResultTools s={s} names={p.names} />
             </span>
             {hasText && (
-              <Button variant="ghost" size="sm" data-testid="ai-toggle" aria-expanded={open} className="h-7 font-normal" onClick={p.onToggle}>
+              <Button variant="ghost" size="sm" data-testid="ai-toggle" aria-expanded={open} className="h-7 px-2 font-normal sm:px-2.5" onClick={p.onToggle}>
                 {open ? '收合' : '展開'}
               </Button>
             )}
@@ -284,9 +282,9 @@ export function AiReadingSlotView(p: AiReadingSlotViewProps) {
       )}
       {p.hint && <div className="mt-2 text-xs text-muted-foreground">{p.hint}</div>}
 
-      {ready && (
+      {(ready || s.phase === 'stopped') && (
         <div className="mt-2">
-          <Status s={s} onRetry={p.onGenerate} onSettings={p.onSettings} fallbackLabel={fallbackLabel} />
+          <Status s={s} onRetry={ready ? p.onGenerate : p.onSettings} onSettings={p.onSettings} fallbackLabel={fallbackLabel} />
         </div>
       )}
 
